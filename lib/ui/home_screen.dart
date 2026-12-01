@@ -79,9 +79,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final lines = <String>[];
     if (running != null) {
-      lines.add(state.isPaused
-          ? '일시정지 중: ${running.title}'
-          : '만드는 중: ${running.title}');
+      lines.add(
+        state.isPaused ? '일시정지 중: ${running.title}' : '만드는 중: ${running.title}',
+      );
     }
     if (waiting > 0) lines.add('차례를 기다리는 작업: $waiting개');
 
@@ -91,13 +91,20 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded,
-                color: AppColors.warning, size: d.px(30)),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.warning,
+              size: d.px(30),
+            ),
             SizedBox(width: d.px(10)),
             Flexible(
-              child: Text('아직 다 만들지 않았습니다',
-                  style: TextStyle(
-                      fontSize: d.px(22), fontWeight: FontWeight.w700)),
+              child: Text(
+                '아직 다 만들지 않았습니다',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
@@ -118,12 +125,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final line in lines) ...[
-                      Text(line,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: d.px(17),
-                              fontWeight: FontWeight.w600)),
+                      Text(
+                        line,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: d.px(17),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       SizedBox(height: d.px(4)),
                     ],
                   ],
@@ -145,8 +155,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('그래도 닫기',
-                style: TextStyle(fontSize: d.px(17), color: AppColors.danger)),
+            child: Text(
+              '그래도 닫기',
+              style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+            ),
           ),
         ],
       ),
@@ -192,9 +204,13 @@ class _HomeScreenState extends State<HomeScreen> {
             Icon(Icons.history, color: AppColors.primary, size: d.px(30)),
             SizedBox(width: d.px(10)),
             Flexible(
-              child: Text('끝내지 못한 작업이 있습니다',
-                  style: TextStyle(
-                      fontSize: d.px(22), fontWeight: FontWeight.w700)),
+              child: Text(
+                '끝내지 못한 작업이 있습니다',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
@@ -210,8 +226,10 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('버리기',
-                style: TextStyle(fontSize: d.px(17), color: AppColors.danger)),
+            child: Text(
+              '버리기',
+              style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -225,8 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _askingRestore = false;
     if (!mounted) return;
     if (lost > 0) {
-      _toast(context, '작업 $lost개는 영상 파일을 찾을 수 없어 되살리지 못했습니다.',
-          isError: true);
+      _toast(context, '작업 $lost개는 영상 파일을 찾을 수 없어 되살리지 못했습니다.', isError: true);
     }
     // 바로가기 질문이 밀려 있었다면 이제 물어볼 차례다.
     _onStateChanged();
@@ -325,9 +342,11 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Icon(Icons.error_outline, size: d.px(60), color: AppColors.danger),
             SizedBox(height: d.gap),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: d.px(20))),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: d.px(20)),
+            ),
           ],
         ),
       ),
@@ -352,8 +371,12 @@ class _HomeScreenState extends State<HomeScreen> {
               Expanded(
                 child: SingleChildScrollView(
                   controller: _scroll,
-                  padding:
-                      EdgeInsets.fromLTRB(d.px(32), d.px(20), d.px(32), d.px(40)),
+                  padding: EdgeInsets.fromLTRB(
+                    d.px(32),
+                    d.px(20),
+                    d.px(32),
+                    d.px(40),
+                  ),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: BoxConstraints(maxWidth: d.px(1180)),
@@ -404,7 +427,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Center(
           child: Container(
             padding: EdgeInsets.symmetric(
-                horizontal: d.px(50), vertical: d.px(36)),
+              horizontal: d.px(50),
+              vertical: d.px(36),
+            ),
             decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.circular(d.px(18)),
@@ -413,14 +438,20 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.file_download_outlined,
-                    size: d.px(56), color: AppColors.primary),
+                Icon(
+                  Icons.file_download_outlined,
+                  size: d.px(56),
+                  color: AppColors.primary,
+                ),
                 SizedBox(height: d.px(12)),
-                Text('여기에 놓으세요',
-                    style: TextStyle(
-                        fontSize: d.px(26),
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primary)),
+                Text(
+                  '여기에 놓으세요',
+                  style: TextStyle(
+                    fontSize: d.px(26),
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
               ],
             ),
           ),
@@ -459,27 +490,34 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               SizedBox(height: d.px(16)),
-              Text('영상 정보를 읽는 중… ${state.loadDone} / ${state.loadTotal}',
-                  style:
-                      TextStyle(fontSize: d.px(19), color: AppColors.textSub)),
+              Text(
+                '영상 정보를 읽는 중… ${state.loadDone} / ${state.loadTotal}',
+                style: TextStyle(fontSize: d.px(19), color: AppColors.textSub),
+              ),
             ] else ...[
               // 뒤에서 영상이 만들어지는 중이라면, 기다리지 않고 다음 묶음을
               // 준비해도 된다는 걸 알려 준다.
               if (state.queueActive) ...[
                 Container(
                   padding: EdgeInsets.symmetric(
-                      horizontal: d.px(22), vertical: d.px(14)),
+                    horizontal: d.px(22),
+                    vertical: d.px(14),
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryLight,
                     borderRadius: BorderRadius.circular(d.px(12)),
                     border: Border.all(
-                        color: AppColors.primary.withValues(alpha: 0.4)),
+                      color: AppColors.primary.withValues(alpha: 0.4),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.autorenew,
-                          size: d.px(26), color: AppColors.primary),
+                      Icon(
+                        Icons.autorenew,
+                        size: d.px(26),
+                        color: AppColors.primary,
+                      ),
                       SizedBox(width: d.px(10)),
                       Text(
                         '만드는 중에도 다음 영상을 넣을 수 있습니다',
@@ -494,8 +532,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SizedBox(height: d.px(24)),
               ],
-              Icon(Icons.video_library_outlined,
-                  size: d.px(110), color: AppColors.borderStrong),
+              Icon(
+                Icons.video_library_outlined,
+                size: d.px(110),
+                color: AppColors.borderStrong,
+              ),
               SizedBox(height: d.px(28)),
               Text(
                 state.queueActive
@@ -525,9 +566,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Divider(color: AppColors.border, thickness: 1),
                   ),
                   SizedBox(width: d.px(14)),
-                  Text('또는',
-                      style: TextStyle(
-                          fontSize: d.px(17), color: AppColors.textFaint)),
+                  Text(
+                    '또는',
+                    style: TextStyle(
+                      fontSize: d.px(17),
+                      color: AppColors.textFaint,
+                    ),
+                  ),
                   SizedBox(width: d.px(14)),
                   SizedBox(
                     width: d.px(90),
@@ -556,7 +601,10 @@ class _HomeScreenState extends State<HomeScreen> {
               SizedBox(height: d.px(14)),
               Text(
                 '어느 쪽이든 똑같이 목록에 들어갑니다',
-                style: TextStyle(fontSize: d.px(15), color: AppColors.textFaint),
+                style: TextStyle(
+                  fontSize: d.px(15),
+                  color: AppColors.textFaint,
+                ),
               ),
             ],
           ],
@@ -587,44 +635,68 @@ class _HomeScreenState extends State<HomeScreen> {
               minHeight: d.px(8),
             ),
             SizedBox(height: d.px(10)),
-            Text('영상 정보를 읽는 중… ${state.loadDone} / ${state.loadTotal}',
-                style: TextStyle(fontSize: d.px(16), color: AppColors.textSub)),
+            Text(
+              '영상 정보를 읽는 중… ${state.loadDone} / ${state.loadTotal}',
+              style: TextStyle(fontSize: d.px(16), color: AppColors.textSub),
+            ),
             SizedBox(height: d.gap),
           ],
           // 끌어다 놓기와 버튼이 같은 일을 한다는 걸 '또는' 으로 묶어 보여준다.
           // 좌우로 떨어뜨려 놓으면 서로 다른 기능처럼 읽힌다.
-          Row(
-            children: [
-              Icon(Icons.file_download_outlined,
-                  size: d.px(30), color: AppColors.textFaint),
-              SizedBox(width: d.px(12)),
-              Text(
-                '창 안에 끌어다 놓기',
-                style: TextStyle(
-                    fontSize: d.px(18),
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textSub),
-              ),
-              SizedBox(width: d.px(16)),
-              Text(
-                '또는',
-                style: TextStyle(
-                    fontSize: d.px(16), color: AppColors.textFaint),
-              ),
-              SizedBox(width: d.px(16)),
-              BigButton(
-                label: '영상 고르기',
-                icon: Icons.add,
-                expanded: false,
-                onPressed: () => _pickFiles(state),
-              ),
-              SizedBox(width: d.px(10)),
-              OutlineButton(
-                label: '폴더 고르기',
-                icon: Icons.folder_open,
-                onPressed: () => _pickFolder(state),
-              ),
-            ],
+          // 좁으면 버튼들이 다음 줄로 내려간다.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: d.px(16),
+              runSpacing: d.px(10),
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.file_download_outlined,
+                      size: d.px(30),
+                      color: AppColors.textFaint,
+                    ),
+                    SizedBox(width: d.px(12)),
+                    Text(
+                      '창 안에 끌어다 놓기',
+                      style: TextStyle(
+                        fontSize: d.px(18),
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textSub,
+                      ),
+                    ),
+                    SizedBox(width: d.px(16)),
+                    Text(
+                      '또는',
+                      style: TextStyle(
+                        fontSize: d.px(16),
+                        color: AppColors.textFaint,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BigButton(
+                      label: '영상 고르기',
+                      icon: Icons.add,
+                      expanded: false,
+                      onPressed: () => _pickFiles(state),
+                    ),
+                    SizedBox(width: d.px(10)),
+                    OutlineButton(
+                      label: '폴더 고르기',
+                      icon: Icons.folder_open,
+                      onPressed: () => _pickFolder(state),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           if (state.duplicateSkipped > 0) ...[
             SizedBox(height: d.gap),
@@ -641,8 +713,23 @@ class _HomeScreenState extends State<HomeScreen> {
     const group = XTypeGroup(
       label: '동영상',
       extensions: [
-        'mp4', 'avi', 'mov', 'mkv', 'wmv', 'm4v', 'mpg', 'mpeg',
-        'mts', 'm2ts', 'ts', 'flv', 'webm', '3gp', 'vob', 'asf', 'divx',
+        'mp4',
+        'avi',
+        'mov',
+        'mkv',
+        'wmv',
+        'm4v',
+        'mpg',
+        'mpeg',
+        'mts',
+        'm2ts',
+        'ts',
+        'flv',
+        'webm',
+        '3gp',
+        'vob',
+        'asf',
+        'divx',
       ],
     );
     final files = await openFiles(acceptedTypeGroups: const [group]);
@@ -672,13 +759,20 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.desktop_windows_outlined,
-                color: AppColors.primary, size: d.px(30)),
+            Icon(
+              Icons.desktop_windows_outlined,
+              color: AppColors.primary,
+              size: d.px(30),
+            ),
             SizedBox(width: d.px(10)),
             Expanded(
-              child: Text('바탕화면에 아이콘을 만들까요?',
-                  style: TextStyle(
-                      fontSize: d.px(22), fontWeight: FontWeight.w700)),
+              child: Text(
+                '바탕화면에 아이콘을 만들까요?',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
@@ -694,11 +788,14 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('만들기',
-                style: TextStyle(
-                    fontSize: d.px(17),
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary)),
+            child: Text(
+              '만들기',
+              style: TextStyle(
+                fontSize: d.px(17),
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
           ),
         ],
       ),
@@ -722,7 +819,8 @@ class _HomeScreenState extends State<HomeScreen> {
         final st = f.statSync();
         final m = st.modified;
         String two(int v) => v.toString().padLeft(2, '0');
-        info = '만든 날짜 ${m.year}-${two(m.month)}-${two(m.day)} '
+        info =
+            '만든 날짜 ${m.year}-${two(m.month)}-${two(m.day)} '
             '${two(m.hour)}:${two(m.minute)}   ·   ${formatBytes(st.size)}';
       }
     } on Object {
@@ -734,12 +832,16 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded,
-                color: AppColors.warning, size: d.px(30)),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.warning,
+              size: d.px(30),
+            ),
             SizedBox(width: d.px(10)),
-            Text('같은 이름의 파일이 있습니다',
-                style:
-                    TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700)),
+            Text(
+              '같은 이름의 파일이 있습니다',
+              style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
+            ),
           ],
         ),
         content: SizedBox(
@@ -758,21 +860,33 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${s.outputName}.mp4',
-                        style: TextStyle(
-                            fontSize: d.px(18), fontWeight: FontWeight.w700)),
+                    Text(
+                      '${s.outputName}.mp4',
+                      style: TextStyle(
+                        fontSize: d.px(18),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     if (info.isNotEmpty) ...[
                       SizedBox(height: d.px(4)),
-                      Text(info,
-                          style: TextStyle(
-                              fontSize: d.px(15), color: AppColors.textSub)),
+                      Text(
+                        info,
+                        style: TextStyle(
+                          fontSize: d.px(15),
+                          color: AppColors.textSub,
+                        ),
+                      ),
                     ],
                     SizedBox(height: d.px(4)),
-                    Text(s.outputDir,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: d.px(14), color: AppColors.textFaint)),
+                    Text(
+                      s.outputDir,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: d.px(14),
+                        color: AppColors.textFaint,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -788,14 +902,14 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('취소하고 이름 바꾸기',
-                style: TextStyle(fontSize: d.px(17))),
+            child: Text('취소하고 이름 바꾸기', style: TextStyle(fontSize: d.px(17))),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('덮어쓰기',
-                style:
-                    TextStyle(fontSize: d.px(17), color: AppColors.danger)),
+            child: Text(
+              '덮어쓰기',
+              style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+            ),
           ),
         ],
       ),
@@ -806,7 +920,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 컴퓨터 끄기는 되돌리기 어려운 동작이라 켤 때 한 번 확인받는다.
   /// 실수로 켜진 채 자리를 비우면 작업 중이던 다른 프로그램까지 함께 꺼진다.
   Future<void> _toggleShutdown(
-      BuildContext context, AppState state, bool value) async {
+    BuildContext context,
+    AppState state,
+    bool value,
+  ) async {
     if (!value) {
       state.setShutdownWhenDone(false);
       return;
@@ -815,8 +932,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('컴퓨터를 자동으로 끌까요?',
-            style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700)),
+        title: Text(
+          '컴퓨터를 자동으로 끌까요?',
+          style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
+        ),
         content: Text(
           '대기열의 영상을 모두 만든 뒤 컴퓨터를 끕니다.\n'
           '끄기 전에 2분 동안 취소할 수 있습니다.',
@@ -829,8 +948,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('네, 끄세요',
-                style: TextStyle(fontSize: d.px(17), color: AppColors.danger)),
+            child: Text(
+              '네, 끄세요',
+              style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+            ),
           ),
         ],
       ),
@@ -875,11 +996,18 @@ class _HomeScreenState extends State<HomeScreen> {
             SizedBox(height: d.gap),
             for (final w in plan.warnings) ...[
               switch (w.level) {
-                WarningLevel.error =>
-                  NoticeBar.error(w.message, detail: w.detail),
-                WarningLevel.caution =>
-                  NoticeBar.caution(w.message, detail: w.detail),
-                WarningLevel.info => NoticeBar.info(w.message, detail: w.detail),
+                WarningLevel.error => NoticeBar.error(
+                  w.message,
+                  detail: w.detail,
+                ),
+                WarningLevel.caution => NoticeBar.caution(
+                  w.message,
+                  detail: w.detail,
+                ),
+                WarningLevel.info => NoticeBar.info(
+                  w.message,
+                  detail: w.detail,
+                ),
               },
               SizedBox(height: d.px(8)),
             ],
@@ -943,9 +1071,7 @@ class _HomeScreenState extends State<HomeScreen> {
             valueColor: AppColors.primaryDark,
             note: saved > 3
                 ? '합계보다 약 ${saved.round()}% 작아짐'
-                : (saved < -3
-                    ? '합계보다 약 ${(-saved).round()}% 커짐'
-                    : '합계와 비슷'),
+                : (saved < -3 ? '합계보다 약 ${(-saved).round()}% 커짐' : '합계와 비슷'),
           ),
           SummaryRow(
             label: '예상 시간',
@@ -953,8 +1079,8 @@ class _HomeScreenState extends State<HomeScreen> {
             note: state.useLossless
                 ? '다시 만들지 않으므로 금방 끝납니다'
                 : (state.useGpu && state.encoders.anyGpu
-                    ? '${state.encoders.gpuLabel} 그래픽카드로 처리'
-                    : 'CPU 로 처리'),
+                      ? '${state.encoders.gpuLabel} 그래픽카드로 처리'
+                      : 'CPU 로 처리'),
           ),
           // 저장해 둔 폴더(outputDir)가 아니라 실제로 쓰이는 값을 보여줘야 한다.
           SummaryRow(
@@ -1007,7 +1133,8 @@ class _HomeScreenState extends State<HomeScreen> {
           if (!state.useLossless && saved < -15) ...[
             NoticeBar.caution(
               '합친 뒤 용량이 원본보다 커집니다.',
-              detail: '작은 영상들을 ${state.resolution?.label ?? ""} 크기에 맞추기 '
+              detail:
+                  '작은 영상들을 ${state.resolution?.label ?? ""} 크기에 맞추기 '
                   '때문입니다. 해상도나 비트레이트를 한 단계 낮추면 줄어듭니다.',
             ),
             SizedBox(height: d.gap),
@@ -1023,10 +1150,10 @@ class _HomeScreenState extends State<HomeScreen> {
             sublabel: state.queueActive
                 ? '지금 만드는 작업이 끝나면 이어서 만듭니다'
                 : (state.useLossless
-                    ? '그대로 이어붙입니다'
-                    : '${state.resolution?.label ?? ""}  '
-                        '${state.fps?.label ?? ""}  '
-                        '${state.selectedBitrate?.label ?? ""}'),
+                      ? '그대로 이어붙입니다'
+                      : '${state.resolution?.label ?? ""}  '
+                            '${state.fps?.label ?? ""}  '
+                            '${state.selectedBitrate?.label ?? ""}'),
             icon: state.queueActive ? Icons.playlist_add : Icons.merge_type,
             onPressed: issue != null
                 ? null
@@ -1087,10 +1214,7 @@ class _AfterDoneCheck extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IgnorePointer(
-              child: Checkbox(
-                value: value,
-                onChanged: (_) {},
-              ),
+              child: Checkbox(value: value, onChanged: (_) {}),
             ),
             SizedBox(width: d.px(4)),
             Text(label, style: TextStyle(fontSize: d.px(17))),
@@ -1148,7 +1272,11 @@ class _ShutdownBannerState extends State<_ShutdownBanner> {
       ),
       child: Row(
         children: [
-          Icon(Icons.power_settings_new, size: d.px(44), color: AppColors.danger),
+          Icon(
+            Icons.power_settings_new,
+            size: d.px(44),
+            color: AppColors.danger,
+          ),
           SizedBox(width: d.px(18)),
           Expanded(
             child: Column(
@@ -1199,8 +1327,11 @@ class _Header extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.movie_filter_outlined,
-              size: d.px(34), color: AppColors.primary),
+          Icon(
+            Icons.movie_filter_outlined,
+            size: d.px(34),
+            color: AppColors.primary,
+          ),
           SizedBox(width: d.px(12)),
           Text(
             '영상 합치기',
@@ -1212,8 +1343,10 @@ class _Header extends StatelessWidget {
           ),
           const Spacer(),
           // 글자 크기 조절. 자동 보정 뒤에도 작으면 직접 키울 수 있어야 한다.
-          Text('글자 크기',
-              style: TextStyle(fontSize: d.px(15), color: AppColors.textSub)),
+          Text(
+            '글자 크기',
+            style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),
+          ),
           SizedBox(width: d.px(10)),
           _ScaleButton(
             label: '작게',

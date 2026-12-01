@@ -54,13 +54,16 @@ Future<void> main(List<String> args) async {
 Future<({Size size, Size minimumSize})> _planWindow() async {
   final work = await _workAreaSize();
 
+  // 화면 글자·버튼이 자동 배율만큼 커지므로 창도 같이 키운다.
+  final k = autoUiScale();
+
   // 8% 는 창 그림자와 작업표시줄 여유.
-  final w = math.min(1280.0, work.width * 0.92);
-  final h = math.min(940.0, work.height * 0.92);
+  final w = math.min(1280.0 * k, work.width * 0.92);
+  final h = math.min(940.0 * k, work.height * 0.92);
 
   // 최소 크기도 화면보다 크면 작은 화면에서 창이 갇힌다.
-  final minW = math.min(880.0, work.width * 0.7);
-  final minH = math.min(620.0, work.height * 0.7);
+  final minW = math.min(880.0 * k, work.width * 0.7);
+  final minH = math.min(620.0 * k, work.height * 0.7);
 
   return (
     size: Size(w.roundToDouble(), h.roundToDouble()),
@@ -114,7 +117,8 @@ Future<void> _keepWindowOnScreen() async {
     final y = b.top.clamp(origin.dy, math.max(origin.dy, maxY)).toDouble();
 
     const eps = 1.0;
-    final needsFix = (w - b.width).abs() > eps ||
+    final needsFix =
+        (w - b.width).abs() > eps ||
         (h - b.height).abs() > eps ||
         (x - b.left).abs() > eps ||
         (y - b.top).abs() > eps;

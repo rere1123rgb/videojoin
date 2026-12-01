@@ -23,8 +23,9 @@ class QueuePanel extends StatelessWidget {
     final running = state.runningJob;
     final paused = running != null && state.isPaused;
     final waiting = state.waitingCount;
-    final doneCount =
-        state.queue.where((j) => j.status == QueuedStatus.done).length;
+    final doneCount = state.queue
+        .where((j) => j.status == QueuedStatus.done)
+        .length;
 
     return Container(
       width: double.infinity,
@@ -47,33 +48,42 @@ class QueuePanel extends StatelessWidget {
                 paused
                     ? Icons.pause_circle_outline
                     : (running != null
-                        ? Icons.autorenew
-                        : Icons.playlist_add_check),
+                          ? Icons.autorenew
+                          : Icons.playlist_add_check),
                 size: d.px(30),
                 color: paused
                     ? AppColors.warning
-                    : (running != null
-                        ? AppColors.primary
-                        : AppColors.textSub),
+                    : (running != null ? AppColors.primary : AppColors.textSub),
               ),
               SizedBox(width: d.px(12)),
-              Text(
-                '작업 대기열',
-                style: Theme.of(context).textTheme.titleLarge,
+              // 좁으면 상태 글이 제목 아래 줄로 통째로 내려간다
+              // (글 중간에서 꺾이거나 버튼이 밀려나 넘치지 않게).
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: d.px(12),
+                  runSpacing: d.px(2),
+                  children: [
+                    Text(
+                      '작업 대기열',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      paused
+                          ? '일시정지됨 · 대기 $waiting개'
+                          : (running != null
+                                ? '만드는 중 · 대기 $waiting개'
+                                : (waiting > 0 ? '대기 $waiting개' : '모두 끝났습니다')),
+                      style: TextStyle(
+                        fontSize: d.px(17),
+                        fontWeight: paused ? FontWeight.w700 : FontWeight.w400,
+                        color: paused ? AppColors.warning : AppColors.textSub,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               SizedBox(width: d.px(12)),
-              Text(
-                paused
-                    ? '일시정지됨 · 대기 $waiting개'
-                    : (running != null
-                        ? '만드는 중 · 대기 $waiting개'
-                        : (waiting > 0 ? '대기 $waiting개' : '모두 끝났습니다')),
-                style: TextStyle(
-                    fontSize: d.px(17),
-                    fontWeight: paused ? FontWeight.w700 : FontWeight.w400,
-                    color: paused ? AppColors.warning : AppColors.textSub),
-              ),
-              const Spacer(),
               if (doneCount > 0 || state.queue.any((j) => j.isFinished))
                 OutlineButton(
                   label: '끝난 작업 지우기',
@@ -95,17 +105,19 @@ class QueuePanel extends StatelessWidget {
                     borderRadius: BorderRadius.circular(d.px(7)),
                   ),
                 ),
-                LayoutBuilder(builder: (context, c) {
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    height: d.px(14),
-                    width: c.maxWidth * state.queueProgress.clamp(0.0, 1.0),
-                    decoration: BoxDecoration(
-                      color: paused ? AppColors.warning : AppColors.primary,
-                      borderRadius: BorderRadius.circular(d.px(7)),
-                    ),
-                  );
-                }),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      height: d.px(14),
+                      width: c.maxWidth * state.queueProgress.clamp(0.0, 1.0),
+                      decoration: BoxDecoration(
+                        color: paused ? AppColors.warning : AppColors.primary,
+                        borderRadius: BorderRadius.circular(d.px(7)),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
             SizedBox(height: d.px(6)),
@@ -163,11 +175,31 @@ class _JobRow extends StatelessWidget {
     final d = Dim.of(context);
 
     final (Color color, Color bg, IconData icon) = switch (job.status) {
-      QueuedStatus.waiting => (AppColors.textSub, const Color(0xFFF5F7F9), Icons.schedule),
-      QueuedStatus.running => (AppColors.primary, AppColors.primaryLight, Icons.autorenew),
-      QueuedStatus.done => (AppColors.success, AppColors.successLight, Icons.check_circle),
-      QueuedStatus.failed => (AppColors.danger, AppColors.dangerLight, Icons.error_outline),
-      QueuedStatus.skipped => (AppColors.warning, AppColors.warningLight, Icons.pause_circle_outline),
+      QueuedStatus.waiting => (
+        AppColors.textSub,
+        const Color(0xFFF5F7F9),
+        Icons.schedule,
+      ),
+      QueuedStatus.running => (
+        AppColors.primary,
+        AppColors.primaryLight,
+        Icons.autorenew,
+      ),
+      QueuedStatus.done => (
+        AppColors.success,
+        AppColors.successLight,
+        Icons.check_circle,
+      ),
+      QueuedStatus.failed => (
+        AppColors.danger,
+        AppColors.dangerLight,
+        Icons.error_outline,
+      ),
+      QueuedStatus.skipped => (
+        AppColors.warning,
+        AppColors.warningLight,
+        Icons.pause_circle_outline,
+      ),
     };
 
     final waiting = job.status == QueuedStatus.waiting;
@@ -181,35 +213,69 @@ class _JobRow extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Row(
-            children: [
-              Icon(icon, color: color, size: d.px(26)),
-              SizedBox(width: d.px(12)),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          // 좁은 창(글자를 키웠을 때 포함)에서는 버튼을 설명 아래 줄로 내린다.
+          // 한 줄에 다 넣으면 설명이 한 글자씩 세로로 꺾이고 버튼이 넘친다.
+          LayoutBuilder(
+            builder: (context, box) {
+              final info = Row(
+                children: [
+                  Icon(icon, color: color, size: d.px(26)),
+                  SizedBox(width: d.px(12)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          job.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: d.px(18),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        SizedBox(height: d.px(3)),
+                        Text(
+                          job.summaryLine,
+                          style: TextStyle(
+                            fontSize: d.px(15),
+                            color: AppColors.textSub,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              if (box.maxWidth >= d.px(820)) {
+                return Row(
                   children: [
-                    Text(
-                      job.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: d.px(18), fontWeight: FontWeight.w700),
-                    ),
-                    SizedBox(height: d.px(3)),
-                    Text(
-                      job.summaryLine,
-                      style: TextStyle(
-                          fontSize: d.px(15), color: AppColors.textSub),
-                    ),
+                    Expanded(child: info),
+                    SizedBox(width: d.px(12)),
+                    _statusArea(context, color),
+                    SizedBox(width: d.px(12)),
+                    ..._actions(context),
                   ],
-                ),
-              ),
-              SizedBox(width: d.px(12)),
-              _statusArea(context, color),
-              SizedBox(width: d.px(12)),
-              ..._actions(context),
-            ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  info,
+                  SizedBox(height: d.px(10)),
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: d.px(10),
+                    runSpacing: d.px(8),
+                    children: [
+                      _statusArea(context, color, narrow: true),
+                      ..._actions(context).where((w) => w is! SizedBox),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
           if (job.status == QueuedStatus.running) ...[
             SizedBox(height: d.px(10)),
@@ -222,18 +288,21 @@ class _JobRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(d.px(5)),
                   ),
                 ),
-                LayoutBuilder(builder: (context, c) {
-                  return AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    height: d.px(10),
-                    width: c.maxWidth * job.progress.clamp(0.0, 1.0),
-                    decoration: BoxDecoration(
-                      color:
-                          state.isPaused ? AppColors.warning : AppColors.primary,
-                      borderRadius: BorderRadius.circular(d.px(5)),
-                    ),
-                  );
-                }),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      height: d.px(10),
+                      width: c.maxWidth * job.progress.clamp(0.0, 1.0),
+                      decoration: BoxDecoration(
+                        color: state.isPaused
+                            ? AppColors.warning
+                            : AppColors.primary,
+                        borderRadius: BorderRadius.circular(d.px(5)),
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ],
@@ -288,13 +357,20 @@ class _JobRow extends StatelessWidget {
         builder: (ctx) => AlertDialog(
           title: Row(
             children: [
-              Icon(Icons.warning_amber_rounded,
-                  color: AppColors.warning, size: d.px(30)),
+              Icon(
+                Icons.warning_amber_rounded,
+                color: AppColors.warning,
+                size: d.px(30),
+              ),
               SizedBox(width: d.px(10)),
               Flexible(
-                child: Text('지금 올려둔 목록이 내려갑니다',
-                    style: TextStyle(
-                        fontSize: d.px(22), fontWeight: FontWeight.w700)),
+                child: Text(
+                  '지금 올려둔 목록이 내려갑니다',
+                  style: TextStyle(
+                    fontSize: d.px(22),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
@@ -314,9 +390,10 @@ class _JobRow extends StatelessWidget {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('바꾸기',
-                  style:
-                      TextStyle(fontSize: d.px(17), color: AppColors.danger)),
+              child: Text(
+                '바꾸기',
+                style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+              ),
             ),
           ],
         ),
@@ -342,7 +419,7 @@ class _JobRow extends StatelessWidget {
     );
   }
 
-  Widget _statusArea(BuildContext context, Color color) {
+  Widget _statusArea(BuildContext context, Color color, {bool narrow = false}) {
     final d = Dim.of(context);
 
     switch (job.status) {
@@ -351,8 +428,12 @@ class _JobRow extends StatelessWidget {
         // 시간이 흐르는데 숫자가 안 줄어드는 것처럼 보인다.
         final paused = state.isPaused;
         final pct = '${(job.progress * 100).toStringAsFixed(1)}%';
-        return SizedBox(
-          width: d.px(300),
+        // 넓을 때는 폭을 고정해 숫자가 바뀌어도 버튼이 들썩이지 않게 하고,
+        // 좁을 때(버튼이 아래 줄)는 필요한 만큼만 차지한다.
+        return ConstrainedBox(
+          constraints: narrow
+              ? BoxConstraints(maxWidth: d.px(300))
+              : BoxConstraints.tightFor(width: d.px(300)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -360,19 +441,20 @@ class _JobRow extends StatelessWidget {
                 paused
                     ? '일시정지됨  ·  $pct'
                     : '$pct'
-                        '${job.remaining != null ? "  ·  남은 시간 ${_remain(job.remaining!)}" : ""}',
+                          '${job.remaining != null ? "  ·  남은 시간 ${_remain(job.remaining!)}" : ""}',
                 style: TextStyle(
-                    fontSize: d.px(17),
-                    fontWeight: FontWeight.w700,
-                    color: paused ? AppColors.warning : color),
+                  fontSize: d.px(17),
+                  fontWeight: FontWeight.w700,
+                  color: paused ? AppColors.warning : color,
+                ),
               ),
               SizedBox(height: d.px(2)),
               Text(
                 paused
                     ? '[계속하기]를 누르면 멈춘 자리에서 이어집니다'
                     : (job.fileCount > 0
-                        ? '${job.stageLabel} · ${job.fileIndex}/${job.fileCount} ${job.currentFile}'
-                        : job.stageLabel),
+                          ? '${job.stageLabel} · ${job.fileIndex}/${job.fileCount} ${job.currentFile}'
+                          : job.stageLabel),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
@@ -385,13 +467,19 @@ class _JobRow extends StatelessWidget {
         return Text(
           job.actualBytes != null ? formatBytes(job.actualBytes!) : '완료',
           style: TextStyle(
-              fontSize: d.px(17), fontWeight: FontWeight.w700, color: color),
+            fontSize: d.px(17),
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
         );
       default:
         return Text(
           job.status.label,
           style: TextStyle(
-              fontSize: d.px(16), fontWeight: FontWeight.w600, color: color),
+            fontSize: d.px(16),
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
         );
     }
   }

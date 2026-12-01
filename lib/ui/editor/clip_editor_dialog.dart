@@ -86,6 +86,7 @@ class ClipEditorDialog extends StatefulWidget {
 class _ClipEditorDialogState extends State<ClipEditorDialog> {
   late final ClipEditorController _c;
   final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
   final GlobalKey _headerKey = GlobalKey();
   final GlobalKey _controlsKey = GlobalKey();
   final GlobalKey _footerKey = GlobalKey();
@@ -107,6 +108,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
   void dispose() {
     _c.dispose();
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -272,48 +274,57 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // 창이 낮으면 장면 띠·버튼이 아래로 가려진다. 굴릴 수
+                      // 있다는 걸 알 수 있게 스크롤 막대를 늘 보인다.
                       Expanded(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              KeyedSubtree(
-                                key: _headerKey,
-                                child: EditorHeader(
-                                  c: _c,
-                                  position: widget.position,
-                                  count: widget.count,
-                                  onReset: _askReset,
+                        child: Scrollbar(
+                          controller: _scroll,
+                          thumbVisibility: true,
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            padding: EdgeInsets.only(right: d.px(12)),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                KeyedSubtree(
+                                  key: _headerKey,
+                                  child: EditorHeader(
+                                    c: _c,
+                                    position: widget.position,
+                                    count: widget.count,
+                                    onReset: _askReset,
+                                  ),
                                 ),
-                              ),
-                              SizedBox(height: d.px(10)),
-                              SizedBox(
-                                key: const ValueKey('clip-editor-preview'),
-                                height: previewH,
-                                child: EditorPreview(_c),
-                              ),
-                              Column(
-                                key: _controlsKey,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  SizedBox(height: d.px(8)),
-                                  if (_c.canTrim) ...[
-                                    EditorTimeline(_c),
+                                SizedBox(height: d.px(10)),
+                                SizedBox(
+                                  key: const ValueKey('clip-editor-preview'),
+                                  height: previewH,
+                                  child: EditorPreview(_c),
+                                ),
+                                Column(
+                                  key: _controlsKey,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
                                     SizedBox(height: d.px(8)),
-                                    EditorTransportRow(_c),
-                                    SizedBox(height: d.px(10)),
-                                    EditorCutRow(_c),
-                                  ] else
-                                    NoticeBar.info(
-                                      '이 영상은 길이를 읽지 못해 자를 수 없습니다.',
-                                      detail: '소리·밝기·회전은 바꿀 수 있습니다.',
-                                    ),
-                                  SizedBox(height: d.px(12)),
-                                  EditorAdjustRow(_c),
-                                  SizedBox(height: d.px(6)),
-                                ],
-                              ),
-                            ],
+                                    if (_c.canTrim) ...[
+                                      EditorTimeline(_c),
+                                      SizedBox(height: d.px(8)),
+                                      EditorTransportRow(_c),
+                                      SizedBox(height: d.px(10)),
+                                      EditorCutRow(_c),
+                                    ] else
+                                      NoticeBar.info(
+                                        '이 영상은 길이를 읽지 못해 자를 수 없습니다.',
+                                        detail: '소리·밝기·회전은 바꿀 수 있습니다.',
+                                      ),
+                                    SizedBox(height: d.px(12)),
+                                    EditorAdjustRow(_c),
+                                    SizedBox(height: d.px(6)),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
