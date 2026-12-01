@@ -158,6 +158,8 @@ Future<void> _sortByName(BuildContext context, AppState state) async {
   final smart = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
+      // 창이 낮으면 내용을 굴려 본다.
+      scrollable: true,
       title: Text(
         '어느 순서가 맞습니까?',
         style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
@@ -287,7 +289,9 @@ class _ClipTile extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final compact = box.maxWidth < d.px(640);
-          return Row(
+          // 더 좁으면 정보 글을 아래 줄로 내린다.
+          final stacked = box.maxWidth < d.px(720);
+          final row = Row(
             children: [
               SizedBox(
                 width: d.px(34),
@@ -318,7 +322,10 @@ class _ClipTile extends StatelessWidget {
               ),
               SizedBox(width: d.px(14)),
 
-              Expanded(child: _ClipInfo(clip: clip)),
+              if (stacked)
+                const Spacer()
+              else
+                Expanded(child: _ClipInfo(clip: clip)),
 
               // 손보기(자르기·소리·밝기). 회전보다 앞에 둔다 — 가장 자주 쓴다.
               if (!failed) ...[
@@ -422,6 +429,15 @@ class _ClipTile extends StatelessWidget {
                   ),
                 ),
               ),
+            ],
+          );
+          if (!stacked) return row;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              row,
+              SizedBox(height: d.px(8)),
+              _ClipInfo(clip: clip),
             ],
           );
         },
