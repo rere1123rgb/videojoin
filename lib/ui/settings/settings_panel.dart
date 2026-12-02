@@ -17,6 +17,7 @@ part 'custom_value_panel.dart';
 part 'fps_bitrate_section.dart';
 part 'mode_section.dart';
 part 'output_panel.dart';
+part 'polish_section.dart';
 part 'resolution_section.dart';
 part 'settings_widgets.dart';
 part 'suffix_row.dart';
@@ -64,6 +65,8 @@ class SettingsPanel extends StatelessWidget {
           SizedBox(height: d.gapLg),
           CustomValuePanel(state: state),
         ],
+        SizedBox(height: d.gapLg),
+        PolishSection(state: state),
       ],
     );
   }

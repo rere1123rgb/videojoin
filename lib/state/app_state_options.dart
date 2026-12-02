@@ -56,6 +56,7 @@ extension AppStateOptions on AppState {
       transitionStyle: transitionStyle,
       transitionLength: transitionLength,
       fadeEnds: fadeEnds && !useLossless,
+      polish: useLossless ? Polish.none : polish,
       outputDir: effectiveOutputDir,
       outputName: effectiveOutputName,
     );

@@ -74,7 +74,7 @@ String _vf(SegmentUnit u, OutputSettings s) => Executor.buildFilterChain(
     );
 
 String _af(SegmentUnit u) => Executor.buildAudioFilter(
-      u.clip,
+      u.fx,
       fadeIn: u.fadeIn,
       fadeOut: u.fadeOut,
       duration: u.duration,

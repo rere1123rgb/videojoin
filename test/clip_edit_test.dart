@@ -439,34 +439,29 @@ void main() {
     });
 
     test('오디오 필터: 기본은 빈 문자열', () {
-      expect(Executor.buildAudioFilter(clip('a')), '');
+      expect(Executor.buildAudioFilter(Fx.none), '');
     });
 
     test('오디오 필터: 키우면 alimiter(latency=1) 가 붙고, 줄이면 없다', () {
-      final hi = Executor.buildAudioFilter(
-          clip('a', edit: const ClipEdit(volume: VolumeLevel.high)));
+      final hi = Executor.buildAudioFilter(const Fx(volume: VolumeLevel.high));
       expect(hi, startsWith('volume=1.60,alimiter='));
       expect(hi, contains('latency=1'));
-      final mx = Executor.buildAudioFilter(
-          clip('a', edit: const ClipEdit(volume: VolumeLevel.max)));
+      final mx = Executor.buildAudioFilter(const Fx(volume: VolumeLevel.max));
       expect(mx, startsWith('volume=2.50,alimiter='));
-      final lo = Executor.buildAudioFilter(
-          clip('a', edit: const ClipEdit(volume: VolumeLevel.low)));
+      final lo = Executor.buildAudioFilter(const Fx(volume: VolumeLevel.low));
       expect(lo, 'volume=0.50');
-      final mute = Executor.buildAudioFilter(
-          clip('a', edit: const ClipEdit(volume: VolumeLevel.mute)));
+      final mute = Executor.buildAudioFilter(const Fx(volume: VolumeLevel.mute));
       expect(mute, 'volume=0.00');
     });
 
     test('오디오 필터: afade out 의 st', () {
-      final af = Executor.buildAudioFilter(clip('a'),
+      final af = Executor.buildAudioFilter(Fx.none,
           fadeIn: true, fadeOut: true, duration: 6);
       expect(af, 'afade=t=in:st=0:d=0.5,afade=t=out:st=5.500:d=0.5');
     });
 
     test('오디오 필터: 볼륨 뒤에 페이드', () {
-      final af = Executor.buildAudioFilter(
-          clip('a', edit: const ClipEdit(volume: VolumeLevel.low)),
+      final af = Executor.buildAudioFilter(const Fx(volume: VolumeLevel.low),
           fadeIn: true,
           duration: 6);
       expect(af.indexOf('volume'), lessThan(af.indexOf('afade')));

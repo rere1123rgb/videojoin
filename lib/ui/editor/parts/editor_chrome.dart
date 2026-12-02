@@ -118,6 +118,9 @@ class EditorFooter extends StatelessWidget {
     final d = Dim.of(context);
     final kept = c.canTrim ? c.pieces.keptDuration : c.dur;
     final trimmed = c.canTrim && c.pieces.toKeep().isNotEmpty;
+    // 속도를 바꿨으면 실제로 만들어지는 길이도 보인다.
+    final out = c.outputLength;
+    final sped = c.dur > 0 && (out - kept).abs() > 0.05;
     final lengthText = Text.rich(
       TextSpan(
         children: [
@@ -132,6 +135,19 @@ class EditorFooter extends StatelessWidget {
               color: trimmed ? AppColors.primary : AppColors.text,
             ),
           ),
+          if (sped) ...[
+            TextSpan(
+              text: '  →  만들면 ',
+              style: TextStyle(color: AppColors.textSub),
+            ),
+            TextSpan(
+              text: formatClock(out),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
           if (trimmed)
             TextSpan(
               text: '   (원래 ${formatClock(c.dur)})',

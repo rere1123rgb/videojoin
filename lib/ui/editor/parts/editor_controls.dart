@@ -93,7 +93,7 @@ class EditorTransportRow extends StatelessWidget {
                 ),
                 for (final s in ClipEditorController.speeds)
                   Pill(
-                    label: speedLabel(s),
+                    label: previewSpeedLabel(s),
                     selected: c.speed == s,
                     onTap: () => c.setSpeed(s),
                   ),
@@ -137,7 +137,7 @@ class EditorTransportRow extends StatelessWidget {
 }
 
 /// 1 → '1배', 1.5 → '1.5배'.
-String speedLabel(double s) =>
+String previewSpeedLabel(double s) =>
     '${s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toString()}배';
 
 /// 자르기 줄. 두 묶음으로 읽히게 나눈다.
@@ -193,6 +193,15 @@ class EditorCutRow extends StatelessWidget {
                   icon: Icons.last_page,
                   label: '여기까지만 쓰기',
                   onTap: c.endHere,
+                ),
+                // 맨 앞·맨 끝의 까만 화면·멈춘 화면을 찾아 뺀다.
+                ActionButton(
+                  icon: Icons.auto_fix_high,
+                  label: c.autoTrimming
+                      ? '살펴보는 중… ${(c.autoTrimProgress * 100).round()}%'
+                      : '처음·끝 자동 다듬기',
+                  enabled: !c.autoTrimming && !c.stillSearching,
+                  onTap: c.autoTrimEnds,
                 ),
                 _SelectionLine(c),
               ],
@@ -298,11 +307,40 @@ class _SelectionLine extends StatelessWidget {
   }
 }
 
-/// 소리·밝기·회전 줄.
-class EditorAdjustRow extends StatelessWidget {
+/// 소리·밝기·속도·회전 줄. 구간을 골랐으면 그 구간에, 아니면 영상 전체에 건다.
+class EditorAdjustRow extends StatefulWidget {
   final ClipEditorController c;
 
   const EditorAdjustRow(this.c, {super.key});
+
+  /// 속도 단계. 그 밖은 직접 입력.
+  static const speedChoices = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+
+  @override
+  State<EditorAdjustRow> createState() => _EditorAdjustRowState();
+}
+
+class _EditorAdjustRowState extends State<EditorAdjustRow> {
+  final _custom = TextEditingController();
+  String? _customErr;
+
+  ClipEditorController get c => widget.c;
+
+  @override
+  void dispose() {
+    _custom.dispose();
+    super.dispose();
+  }
+
+  void _submitSpeed(String s) {
+    final v = double.tryParse(s.trim());
+    if (v == null || v < kMinSpeed || v > kMaxSpeed) {
+      setState(() => _customErr = '0.25 ~ 100 사이');
+      return;
+    }
+    setState(() => _customErr = null);
+    c.setFxSpeed(v);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -322,45 +360,169 @@ class EditorAdjustRow extends StatelessWidget {
       children: children,
     );
 
-    return Wrap(
-      spacing: d.px(26),
-      runSpacing: d.px(8),
+    final sel = c.sel;
+    final blocked = c.fxBlocked;
+    VoidCallback? on(VoidCallback f) => blocked ? null : f;
+    final sub = TextStyle(fontSize: d.px(15), color: AppColors.textSub);
+    final vol = c.shownVolume;
+    final bri = c.shownBrightness;
+    final spd = c.shownSpeed;
+    final customSpeed =
+        spd != null && !EditorAdjustRow.speedChoices.contains(spd);
+
+    // 어디에 거는지. 구간을 고르면 노란 글자(띠의 고른 구간과 같은 색).
+    final target = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: d.px(10),
+      runSpacing: d.px(6),
       children: [
-        group([
-          label('소리'),
-          for (final v in VolumeLevel.values)
-            Pill(
-              label: v.label,
-              icon: v == VolumeLevel.mute ? Icons.volume_off : null,
-              selected: c.volume == v,
-              onTap: () => c.setVolume(v),
+        if (sel == null)
+          Text(
+            '영상 전체에 적용',
+            style: TextStyle(fontSize: d.px(16), color: AppColors.textSub),
+          )
+        else ...[
+          Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: d.px(10),
+              vertical: d.px(4),
             ),
-        ]),
-        group([
-          label('밝기'),
-          for (final b in BrightnessLevel.values)
-            Pill(
-              label: b.label,
-              selected: c.brightness == b,
-              onTap: () => c.setBrightness(b),
+            decoration: BoxDecoration(
+              color: Colors.amber.withValues(alpha: 0.25),
+              border: Border.all(color: Colors.amber.shade700, width: 1.5),
+              borderRadius: BorderRadius.circular(d.px(6)),
             ),
-        ]),
-        group([
-          label('회전'),
-          Pill(
-            label: '왼쪽',
-            icon: Icons.rotate_90_degrees_ccw,
-            selected: false,
-            onTap: () => c.rotateBy(270),
+            child: Text(
+              '고른 구간 ${formatClock(sel.lo)} ~ ${formatClock(sel.hi)} 에 적용',
+              style: TextStyle(fontSize: d.px(16), fontWeight: FontWeight.w700),
+            ),
           ),
-          Pill(
-            label: '오른쪽',
-            icon: Icons.rotate_90_degrees_cw,
-            selected: false,
-            onTap: () => c.rotateBy(90),
-          ),
-        ]),
+          SmallButton(label: '고르기 취소', onTap: c.clearSelection),
+          if (blocked)
+            Text(
+              '빠진 구간이라 효과를 걸 수 없습니다',
+              style: TextStyle(fontSize: d.px(15), color: AppColors.danger),
+            ),
+          if (c.selHasFx)
+            OutlineButton(
+              label: '이 구간 효과 지우기',
+              icon: Icons.layers_clear_outlined,
+              color: AppColors.textSub,
+              onPressed: c.clearSelectionFx,
+            ),
+        ],
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        target,
+        SizedBox(height: d.px(8)),
+        Wrap(
+          spacing: d.px(26),
+          runSpacing: d.px(8),
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            group([
+              label('소리'),
+              for (final v in VolumeLevel.values)
+                Pill(
+                  label: v.label,
+                  icon: v == VolumeLevel.mute ? Icons.volume_off : null,
+                  selected: vol == v,
+                  onTap: on(() => c.setVolume(v)),
+                ),
+            ]),
+            group([
+              label('밝기'),
+              for (final b in BrightnessLevel.values)
+                Pill(
+                  label: b.label,
+                  selected: bri == b,
+                  onTap: on(() => c.setBrightness(b)),
+                ),
+            ]),
+            group([
+              label('속도'),
+              for (final v in EditorAdjustRow.speedChoices)
+                Pill(
+                  label: speedLabel(v),
+                  selected: spd == v,
+                  onTap: on(() {
+                    _custom.clear();
+                    setState(() => _customErr = null);
+                    c.setFxSpeed(v);
+                  }),
+                ),
+              // '직접 [  ] 배' 는 한 묶음으로 같이 줄바꿈된다.
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('직접', style: sub),
+                  SizedBox(width: d.px(6)),
+                  SizedBox(
+                    width: d.px(110),
+                    child: TextField(
+                      controller: _custom,
+                      enabled: !blocked,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                      ],
+                      style: TextStyle(fontSize: d.px(16)),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: '예: 30',
+                        hintStyle: TextStyle(
+                          fontSize: d.px(16),
+                          color: AppColors.textFaint,
+                        ),
+                        errorText: _customErr,
+                      ),
+                      onSubmitted: _submitSpeed,
+                    ),
+                  ),
+                  SizedBox(width: d.px(6)),
+                  Text('배', style: sub),
+                  SizedBox(width: d.px(6)),
+                  SmallButton(
+                    label: '바꾸기',
+                    onTap: blocked ? null : () => _submitSpeed(_custom.text),
+                  ),
+                  if (customSpeed) ...[
+                    SizedBox(width: d.px(8)),
+                    Text(
+                      '지금: ${speedLabel(spd)}',
+                      style: TextStyle(
+                        fontSize: d.px(15),
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ]),
+            group([
+              label('회전'),
+              Pill(
+                label: '왼쪽',
+                icon: Icons.rotate_90_degrees_ccw,
+                selected: false,
+                onTap: on(() => c.rotateBy(270)),
+              ),
+              Pill(
+                label: '오른쪽',
+                icon: Icons.rotate_90_degrees_cw,
+                selected: false,
+                onTap: on(() => c.rotateBy(90)),
+              ),
+            ]),
+          ],
+        ),
       ],
     );
   }
@@ -577,8 +739,18 @@ class _EditorStillPanelState extends State<EditorStillPanel> {
                 ),
                 if (c.stillRemoved(s))
                   Text('뺐음', style: sub)
-                else
+                else ...[
                   SmallButton(label: '재생', onTap: () => c.previewStill(s)),
+                  if ((c.stillSpeed(s) ?? 1.0) != 1.0)
+                    Text(
+                      speedLabel(c.stillSpeed(s)!),
+                      style: TextStyle(
+                        fontSize: d.px(15),
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF00796B),
+                      ),
+                    ),
+                ],
               ],
             ),
           ],
@@ -586,11 +758,25 @@ class _EditorStillPanelState extends State<EditorStillPanel> {
             SizedBox(height: d.px(8)),
             Align(
               alignment: Alignment.centerLeft,
-              child: ActionButton(
-                icon: Icons.content_cut,
-                label: '체크한 ${checked.length}곳 빼기 (${formatStep(total)})',
-                color: AppColors.danger,
-                onTap: () => c.removeStills(checked),
+              child: Wrap(
+                spacing: d.px(10),
+                runSpacing: d.px(8),
+                children: [
+                  ActionButton(
+                    icon: Icons.content_cut,
+                    label: '체크한 ${checked.length}곳 빼기 (${formatStep(total)})',
+                    color: AppColors.danger,
+                    onTap: () => c.removeStills(checked),
+                  ),
+                  // 빼지 않고 빠르게 지나가게(타임랩스). 소리는 그대로 둔다.
+                  ActionButton(
+                    icon: Icons.fast_forward,
+                    label:
+                        '체크한 ${checked.length}곳 ${speedLabel(kStillSpeedUp)}',
+                    color: const Color(0xFF00796B),
+                    onTap: () => c.speedUpStills(checked),
+                  ),
+                ],
               ),
             ),
           ],

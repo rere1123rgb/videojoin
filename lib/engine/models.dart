@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'rational.dart';
+import 'clip_fx.dart';
+export 'clip_fx.dart';
 
 /// 지원하는 입력 확장자.
 const kSupportedExtensions = <String>{
@@ -292,48 +294,150 @@ class ClipEdit {
   /// 남길 구간들(시간순, 겹치지 않음). 비어 있으면 영상 전체를 쓴다.
   /// 앞뒤 자르기와 중간 잘라내기가 모두 이 하나로 표현된다.
   final List<TimeRange> keep;
+
+  /// 영상 전체에 거는 값. 구간 효과([volumeAt] 등)가 그 구간에서는 이 값을 덮는다.
+  /// 회전의 영상 전체 값은 [ClipItem.userRotation] 이다(목록의 회전 버튼과 같은 값).
   final VolumeLevel volume;
   final BrightnessLevel brightness;
+  final double speed;
+
+  /// 구간 효과. 종류마다 따로, 시간순, 겹치지 않음. 회전은 절대값(0/90/180/270).
+  final List<Span<VolumeLevel>> volumeAt;
+  final List<Span<BrightnessLevel>> brightnessAt;
+  final List<Span<double>> speedAt;
+  final List<Span<int>> rotationAt;
 
   const ClipEdit({
     this.keep = const [],
     this.volume = VolumeLevel.normal,
     this.brightness = BrightnessLevel.normal,
+    this.speed = 1.0,
+    this.volumeAt = const [],
+    this.brightnessAt = const [],
+    this.speedAt = const [],
+    this.rotationAt = const [],
   });
 
   static const ClipEdit none = ClipEdit();
 
   bool get isTrimmed => keep.isNotEmpty;
 
+  bool get hasRangeFx =>
+      volumeAt.isNotEmpty ||
+      brightnessAt.isNotEmpty ||
+      speedAt.isNotEmpty ||
+      rotationAt.isNotEmpty;
+
   bool get isDefault =>
       keep.isEmpty &&
       volume == VolumeLevel.normal &&
-      brightness == BrightnessLevel.normal;
+      brightness == BrightnessLevel.normal &&
+      speed == 1.0 &&
+      !hasRangeFx;
 
   ClipEdit copyWith({
     List<TimeRange>? keep,
     VolumeLevel? volume,
     BrightnessLevel? brightness,
+    double? speed,
+    List<Span<VolumeLevel>>? volumeAt,
+    List<Span<BrightnessLevel>>? brightnessAt,
+    List<Span<double>>? speedAt,
+    List<Span<int>>? rotationAt,
   }) => ClipEdit(
     keep: keep ?? this.keep,
     volume: volume ?? this.volume,
     brightness: brightness ?? this.brightness,
+    speed: speed ?? this.speed,
+    volumeAt: volumeAt ?? this.volumeAt,
+    brightnessAt: brightnessAt ?? this.brightnessAt,
+    speedAt: speedAt ?? this.speedAt,
+    rotationAt: rotationAt ?? this.rotationAt,
   );
+
+  /// [r] 구간의 구간 효과를 모두 지운다.
+  ClipEdit clearFx(TimeRange r) => copyWith(
+    volumeAt: clearSpan(volumeAt, r),
+    brightnessAt: clearSpan(brightnessAt, r),
+    speedAt: clearSpan(speedAt, r),
+    rotationAt: clearSpan(rotationAt, r),
+  );
+
+  /// 시각 [t] 에 걸리는 효과. [baseRotation] 은 영상 전체 회전.
+  Fx fxAt(double t, int baseRotation) => Fx(
+    volume: spanAt(volumeAt, t) ?? volume,
+    brightness: spanAt(brightnessAt, t) ?? brightness,
+    speed: spanAt(speedAt, t) ?? speed,
+    rotation: spanAt(rotationAt, t) ?? baseRotation,
+  );
+
+  /// 구간 효과의 경계 시각들.
+  List<double> get fxBounds => {
+    for (final l in <List<Span<Object>>>[
+      volumeAt,
+      brightnessAt,
+      speedAt,
+      rotationAt,
+    ])
+      for (final s in l) ...[s.range.start, s.range.end],
+  }.toList()..sort();
+
+  static String _r(TimeRange r) =>
+      '${r.start.toStringAsFixed(3)}-${r.end.toStringAsFixed(3)}';
 
   /// 작업 폴더 이름(이어하기 판정)에 들어가는 문자열.
   /// 여기 빠진 값이 있으면 자르기를 바꾼 뒤에도 예전 조각을 재사용한다.
   String get signature => [
-    for (final r in keep)
-      '${r.start.toStringAsFixed(3)}-${r.end.toStringAsFixed(3)}',
+    for (final r in keep) _r(r),
     volume.name,
     brightness.name,
+    if (speed != 1.0) 'x$speed',
+    for (final s in volumeAt) 'v${_r(s.range)}=${s.value.name}',
+    for (final s in brightnessAt) 'b${_r(s.range)}=${s.value.name}',
+    for (final s in speedAt) 's${_r(s.range)}=${s.value}',
+    for (final s in rotationAt) 'r${_r(s.range)}=${s.value}',
   ].join(',');
+
+  static List<Map<String, dynamic>> _spansJson<T>(
+    List<Span<T>> l,
+    Object Function(T) enc,
+  ) => [
+    for (final s in l) {...s.range.toJson(), 'v': enc(s.value)},
+  ];
+
+  static List<Span<T>> _spansFrom<T>(Object? raw, T? Function(Object?) dec) {
+    final out = <Span<T>>[];
+    if (raw is! List) return out;
+    for (final o in raw) {
+      final r = TimeRange.fromJson(o);
+      if (r == null || o is! Map) continue;
+      final v = dec(o['v']);
+      if (v != null) out.add(Span(r, v));
+    }
+    out.sort((a, b) => a.range.start.compareTo(b.range.start));
+    return out;
+  }
 
   Map<String, dynamic> toJson() => {
     if (keep.isNotEmpty) 'keep': [for (final r in keep) r.toJson()],
     if (volume != VolumeLevel.normal) 'volume': volume.name,
     if (brightness != BrightnessLevel.normal) 'brightness': brightness.name,
+    if (speed != 1.0) 'speed': speed,
+    if (volumeAt.isNotEmpty) 'volumeAt': _spansJson(volumeAt, (v) => v.name),
+    if (brightnessAt.isNotEmpty)
+      'brightnessAt': _spansJson(brightnessAt, (v) => v.name),
+    if (speedAt.isNotEmpty) 'speedAt': _spansJson(speedAt, (v) => v),
+    if (rotationAt.isNotEmpty) 'rotationAt': _spansJson(rotationAt, (v) => v),
   };
+
+  static double? _speedFrom(Object? v) {
+    if (v is! num) return null;
+    final d = v.toDouble();
+    return d >= kMinSpeed && d <= kMaxSpeed ? d : null;
+  }
+
+  static int? _rotFrom(Object? v) =>
+      v is int && const [0, 90, 180, 270].contains(v) ? v : null;
 
   /// 옛 파일(편집 정보 없음)이나 깨진 값은 편집 없음으로 읽는다.
   static ClipEdit fromJson(Object? o) {
@@ -346,16 +450,19 @@ class ClipEdit {
         if (t != null) keep.add(t);
       }
     }
+    VolumeLevel? vol(Object? v) =>
+        VolumeLevel.values.where((e) => e.name == v).firstOrNull;
+    BrightnessLevel? bri(Object? v) =>
+        BrightnessLevel.values.where((e) => e.name == v).firstOrNull;
     return ClipEdit(
       keep: normalizeRanges(keep),
-      volume: VolumeLevel.values.firstWhere(
-        (v) => v.name == o['volume'],
-        orElse: () => VolumeLevel.normal,
-      ),
-      brightness: BrightnessLevel.values.firstWhere(
-        (v) => v.name == o['brightness'],
-        orElse: () => BrightnessLevel.normal,
-      ),
+      volume: vol(o['volume']) ?? VolumeLevel.normal,
+      brightness: bri(o['brightness']) ?? BrightnessLevel.normal,
+      speed: _speedFrom(o['speed']) ?? 1.0,
+      volumeAt: _spansFrom(o['volumeAt'], vol),
+      brightnessAt: _spansFrom(o['brightnessAt'], bri),
+      speedAt: _spansFrom(o['speedAt'], _speedFrom),
+      rotationAt: _spansFrom(o['rotationAt'], _rotFrom),
     );
   }
 
@@ -364,10 +471,32 @@ class ClipEdit {
       other is ClipEdit &&
       other.volume == volume &&
       other.brightness == brightness &&
-      _sameRanges(other.keep, keep);
+      other.speed == speed &&
+      _sameRanges(other.keep, keep) &&
+      _sameList(other.volumeAt, volumeAt) &&
+      _sameList(other.brightnessAt, brightnessAt) &&
+      _sameList(other.speedAt, speedAt) &&
+      _sameList(other.rotationAt, rotationAt);
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(keep), volume, brightness);
+  int get hashCode => Object.hash(
+    Object.hashAll(keep),
+    volume,
+    brightness,
+    speed,
+    Object.hashAll(volumeAt),
+    Object.hashAll(brightnessAt),
+    Object.hashAll(speedAt),
+    Object.hashAll(rotationAt),
+  );
+}
+
+bool _sameList<T>(List<T> a, List<T> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 bool _sameRanges(List<TimeRange> a, List<TimeRange> b) {
@@ -433,10 +562,56 @@ class ClipItem {
   List<TimeRange> get ranges =>
       edit.keep.isEmpty ? [TimeRange(0, spec.durationSec)] : edit.keep;
 
-  /// 결과물에 들어가는 길이. 진행률·남은 시간·예상 용량은 모두 이 값으로 낸다.
-  double get effectiveDuration => edit.keep.isEmpty
-      ? spec.durationSec
-      : edit.keep.fold<double>(0, (s, r) => s + r.length);
+  /// 결과물에 들어가는 조각들. 남긴 구간마다, 그 안에서 효과가 바뀌는 곳에서 나뉜다.
+  /// 길이를 모르는 영상(durationSec 0)은 나눌 수 없어 영상 전체 값 한 조각이다.
+  List<Piece> get pieces {
+    final out = <Piece>[];
+    final bounds = edit.fxBounds;
+    for (final r in ranges) {
+      if (r.length <= 0 || bounds.isEmpty) {
+        out.add(Piece(r, edit.fxAt(r.start, userRotation)));
+        continue;
+      }
+      final cuts = [
+        r.start,
+        for (final b in bounds)
+          if (b > r.start + 1e-6 && b < r.end - 1e-6) b,
+        r.end,
+      ];
+      final sub = <Piece>[];
+      for (var i = 0; i < cuts.length - 1; i++) {
+        final pr = TimeRange(cuts[i], cuts[i + 1]);
+        final fx = edit.fxAt(pr.start, userRotation);
+        // 효과가 같은 이웃은 한 조각으로(경계가 다른 종류의 효과 끝일 수 있다).
+        if (sub.isNotEmpty && sub.last.fx == fx) {
+          sub[sub.length - 1] = Piece(TimeRange(sub.last.range.start, pr.end), fx);
+        } else {
+          sub.add(Piece(pr, fx));
+        }
+      }
+      for (var i = 0; i < sub.length; i++) {
+        out.add(
+          Piece(
+            sub[i].range,
+            sub[i].fx,
+            seamBefore: i == 0,
+            seamAfter: i == sub.length - 1,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
+  /// 결과물에 들어가는 길이(속도 반영). 진행률·남은 시간·예상 용량은 모두 이 값으로 낸다.
+  double get effectiveDuration {
+    if (edit.speed == 1.0 && edit.speedAt.isEmpty) {
+      return edit.keep.isEmpty
+          ? spec.durationSec
+          : edit.keep.fold<double>(0, (s, r) => s + r.length);
+    }
+    return pieces.fold<double>(0, (s, p) => s + p.outLength);
+  }
 
   /// 다시 만들어야만 반영되는 손질이 있는가(회전 포함).
   bool get needsReencode => userRotation != 0 || !edit.isDefault;

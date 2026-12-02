@@ -193,22 +193,35 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 const Divider(height: 1),
                 SizedBox(height: d.px(6)),
                 _Check(
+                  label: '켤 때 업데이트 확인하지 않기',
+                  note: '인터넷에 접속하지 않습니다. 버전 옆 [업데이트] 버튼을 누를 때만 확인합니다',
+                  value: s.updateNoCheck,
+                  onChanged: busy ? null : (v) => s.setUpdateNoCheck(v),
+                ),
+                // 아래 둘은 켤 때 확인해야 쓰인다. 확인하지 않기를 켜면 값은 그대로
+                // 두고 흐리게만 한다(끄면 원래대로).
+                _Check(
                   label: '켤 때 업데이트 알림 띄우지 않기',
                   // 자동이 켜져 있으면 묻지 않으므로 이 체크는 쓰이지 않는다.
-                  // 값은 그대로 두고 흐리게만 한다(자동을 끄면 원래대로).
-                  note: s.updateAuto
+                  note: s.updateNoCheck
+                      ? '켤 때 확인하지 않으므로 쓰이지 않습니다'
+                      : s.updateAuto
                       ? '자동 업데이트가 켜져 있어 쓰이지 않습니다'
                       : '버전 옆 [업데이트] 버튼으로 직접 할 수 있습니다',
                   value: s.updateNoPopup,
-                  onChanged: busy || s.updateAuto
+                  onChanged: busy || s.updateAuto || s.updateNoCheck
                       ? null
                       : (v) => s.setUpdateNoPopup(v),
                 ),
                 _Check(
                   label: '자동으로 업데이트하기',
-                  note: '새 판이 있으면 묻지 않고 켤 때 바로 업데이트합니다',
+                  note: s.updateNoCheck
+                      ? '켤 때 확인하지 않으므로 쓰이지 않습니다'
+                      : '새 판이 있으면 묻지 않고 켤 때 바로 업데이트합니다',
                   value: s.updateAuto,
-                  onChanged: busy ? null : (v) => s.setUpdateAuto(v),
+                  onChanged: busy || s.updateNoCheck
+                      ? null
+                      : (v) => s.setUpdateAuto(v),
                 ),
               ],
             ),

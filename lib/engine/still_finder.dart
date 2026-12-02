@@ -45,6 +45,13 @@ class StillSample {
 /// 기준값([stillDiff])은 시험 영상으로 맞췄다. 실제 자전거 영상에서의 적중률은
 /// 사용자 확인이 필요하다(바람·그림자·지나가는 사람은 움직임으로 잡힐 수 있다).
 class StillFinder {
+  /// 같은 실행 안에서는 한 번 잰 값을 다시 쓴다(편집 창·메인 창·자동 다듬기 공용).
+  static final Map<String, List<StillSample>> cache = {};
+
+  /// [cache] 의 키. 같은 파일이라도 바뀌었으면 다시 잰다.
+  static String keyOf(VideoSpec spec) =>
+      '${spec.path}|${spec.fileSize}|${spec.fileModified.millisecondsSinceEpoch}';
+
   final FFTools tools;
 
   /// 이보다 차이가 작으면 멈춘 것으로 본다.

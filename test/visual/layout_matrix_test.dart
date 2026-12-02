@@ -13,12 +13,15 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:videojoin/engine/models.dart';
+import 'package:videojoin/engine/planner.dart';
 import 'package:videojoin/engine/ffmpeg_tools.dart';
 import 'package:videojoin/engine/job_queue.dart';
 import 'package:videojoin/engine/transition_style.dart';
@@ -31,6 +34,7 @@ import 'package:videojoin/engine/still_finder.dart';
 import 'package:videojoin/ui/home_screen.dart';
 import 'package:videojoin/ui/theme.dart';
 import 'package:videojoin/ui/update_dialog.dart';
+import 'package:videojoin/ui/widgets/bulk_actions.dart';
 import 'package:videojoin/engine/updater.dart';
 
 final _outDir = Platform.environment['VJ_LAYOUT_DIR'];
@@ -277,6 +281,7 @@ void main() {
       await s.setSmoothTransitions(true);
       await s.setTransitionStyle(TransitionStyle.dissolve);
       await s.setFadeEnds(true);
+      await s.setPolish(const Polish(wind: true));
       await s.setPreventSleep(true);
       final settings = s.buildSettings()!;
       var i = 0;
@@ -448,6 +453,33 @@ void main() {
     });
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
 
+  testWidgets('모든 영상 멈춘 장면 결과 창', (tester) async {
+    await _matrix(tester, '멈춘장면결과', () async {
+      late AppState s;
+      await tester.runAsync(() async => s = await _base(samples));
+      return s;
+    }, open: (t, s) async {
+      // 가짜 측정값: 첫째 2곳(70초·40초 멈춤), 둘째 1곳, 셋째 없음, 넷째 못 잼.
+      List<StillSample> run(List<(double, double)> still) => [
+            for (var t = 0.0; t <= 200; t += 5)
+              StillSample(
+                t,
+                still.any((r) => t >= r.$1 && t <= r.$2) ? 0.2 : 20,
+                120,
+              ),
+          ];
+      final c = s.clips;
+      StillFinder.cache[StillFinder.keyOf(c[0].spec)] =
+          run([(10, 80), (120, 160)]);
+      StillFinder.cache[StillFinder.keyOf(c[1].spec)] = run([(0, 45)]);
+      StillFinder.cache[StillFinder.keyOf(c[2].spec)] = run([]);
+      StillFinder.cache.remove(StillFinder.keyOf(c[3].spec));
+      final ctx = t.element(find.byType(HomeScreen));
+      // ignore: unawaited_futures
+      showStillResults(ctx, s);
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
   testWidgets('편집 창', (tester) async {
     await _matrix(tester, '편집창', () async {
       late AppState s;
@@ -489,6 +521,45 @@ void main() {
         if (mute.evaluate().isNotEmpty) await t.tap(mute.first);
         await t.pump();
         await t.tap(f.first);
+      }
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('편집 창 + 구간 효과 + 오른쪽 클릭 메뉴', (tester) async {
+    await _matrix(tester, '구간효과', () async {
+      late AppState s;
+      await tester.runAsync(() async => s = await _base(samples));
+      // 1~3초 4배 빠르게, 8~11초 밝게 + 소리 끔.
+      s.setClipEdit(
+        s.clips.first.id,
+        const ClipEdit(
+          speedAt: [Span(TimeRange(1, 3), 4.0)],
+          brightnessAt: [Span(TimeRange(8, 11), BrightnessLevel.brightest)],
+          volumeAt: [Span(TimeRange(8, 11), VolumeLevel.mute)],
+        ),
+      );
+      return s;
+    }, open: (t, s) async {
+      final ctx = t.element(find.byType(HomeScreen));
+      // ignore: unawaited_futures
+      showClipEditor(ctx, s, s.clips.first);
+      await _settle(t, ms: 1500);
+      await t.sendKeyEvent(LogicalKeyboardKey.home);
+      for (var i = 0; i < 4; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.keyI);
+      for (var i = 0; i < 3; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await _settle(t, ms: 300);
+      final strip = find.byKey(const ValueKey('clip-editor-strip'));
+      if (strip.evaluate().isNotEmpty) {
+        final box = t.getRect(strip);
+        // 4~7초 고른 구간의 가운데(12초 샘플).
+        final at = Offset(box.left + box.width * 5.5 / 12, box.top + 10);
+        await t.tapAt(at, buttons: kSecondaryButton);
       }
     });
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));

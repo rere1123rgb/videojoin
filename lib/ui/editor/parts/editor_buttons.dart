@@ -104,7 +104,9 @@ class ActionButton extends StatelessWidget {
 
 class SmallButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+
+  /// null 이면 흐리게(누를 수 없음).
+  final VoidCallback? onTap;
 
   const SmallButton({super.key, required this.label, required this.onTap});
 
@@ -125,7 +127,11 @@ class SmallButton extends StatelessWidget {
             widthFactor: 1,
             child: Text(
               label,
-              style: TextStyle(fontSize: d.px(16), fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: d.px(16),
+                fontWeight: FontWeight.w600,
+                color: onTap == null ? AppColors.textFaint : null,
+              ),
             ),
           ),
         ),
@@ -138,7 +144,9 @@ class Pill extends StatelessWidget {
   final String label;
   final IconData? icon;
   final bool selected;
-  final VoidCallback onTap;
+
+  /// null 이면 흐리게(누를 수 없음).
+  final VoidCallback? onTap;
 
   const Pill({
     super.key,
@@ -151,7 +159,9 @@ class Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = Dim.of(context);
-    final fg = selected ? Colors.white : AppColors.text;
+    final fg = selected
+        ? Colors.white
+        : (onTap == null ? AppColors.textFaint : AppColors.text);
     return Material(
       color: selected ? AppColors.primary : const Color(0xFFEDF1F5),
       borderRadius: BorderRadius.circular(d.px(22)),

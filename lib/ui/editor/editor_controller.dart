@@ -11,14 +11,14 @@ import '../../state/app_state.dart';
 import 'edit_pieces.dart';
 
 export 'editor_cut_actions.dart';
+export 'editor_fx_actions.dart';
 
 /// 되돌리기용으로 찍어 두는 한 장면.
 class _Snapshot {
   final EditPieces pieces;
-  final VolumeLevel volume;
-  final BrightnessLevel brightness;
+  final ClipEdit fx;
   final int rotation;
-  const _Snapshot(this.pieces, this.volume, this.brightness, this.rotation);
+  const _Snapshot(this.pieces, this.fx, this.rotation);
 }
 
 /// 영상 손보기 창의 화면 밖 상태와 동작 전부.
@@ -36,9 +36,16 @@ class ClipEditorController extends ChangeNotifier {
   final FrameGrabber grabber;
 
   EditPieces pieces;
-  VolumeLevel volume;
-  BrightnessLevel brightness;
+
+  /// 소리·밝기·속도(영상 전체 값)와 구간 효과. [ClipEdit.keep] 은 쓰지 않는다
+  /// (자르기는 [pieces]). 바꾸는 동작은 editor_fx_actions.dart.
+  ClipEdit fx;
+
+  /// 영상 전체 회전. 구간 회전은 [fx] 의 rotationAt.
   int rotation;
+
+  VolumeLevel get volume => fx.volume;
+  BrightnessLevel get brightness => fx.brightness;
   final List<_Snapshot> _undo = [];
 
   double pos = 0;
@@ -65,7 +72,7 @@ class ClipEditorController extends ChangeNotifier {
 
   // 멈춘 장면 찾기(editor_cut_actions.dart).
   /// 같은 실행 안에서는 한 번 잰 값을 다시 쓴다(파일 키 → 잰 값).
-  static final Map<String, List<StillSample>> stillCache = {};
+  static final Map<String, List<StillSample>> stillCache = StillFinder.cache;
 
   /// 장면 띠를 끌기 시작할 때 재생 중이었는지(editor_cut_actions.dart).
   static final Expando<bool> dragWasPlaying = Expando();
@@ -73,14 +80,18 @@ class ClipEditorController extends ChangeNotifier {
   bool stillSearching = false;
   double stillProgress = 0;
 
+  /// 처음·끝 자동 다듬기를 위해 재는 중(editor_cut_actions.dart).
+  /// 멈춘 장면 목록과 따로 둔다 — 그쪽 표시를 열지 않으려고.
+  bool autoTrimming = false;
+  double autoTrimProgress = 0;
+
   /// 이 길이 이상 멈춘 곳만 보여준다.
   double stillMinSec = 30;
   static const List<double> stillMinChoices = [10, 30, 300];
 
   /// 목록에서 체크를 끈 구간(시작 시각). 찾으면 모두 체크된 상태로 시작한다.
   final Set<double> stillUnchecked = {};
-  String get stillKey =>
-      '${spec.path}|${spec.fileSize}|${spec.fileModified.millisecondsSinceEpoch}';
+  String get stillKey => StillFinder.keyOf(spec);
 
   /// 빨리 보기 단계. 미리 볼 때만 빨라진다(만들어지는 영상은 그대로).
   static const List<double> speeds = [0.5, 1.0, 1.5, 2.0, 3.0];
@@ -112,8 +123,7 @@ class ClipEditorController extends ChangeNotifier {
     bool createPlayer = true,
     bool loadAudio = true,
   }) : pieces = EditPieces.fromKeep(clip.spec.durationSec, clip.edit.keep),
-       volume = clip.edit.volume,
-       brightness = clip.edit.brightness,
+       fx = clip.edit.copyWith(keep: const []),
        rotation = clip.userRotation {
     final e = clip.edit;
     pos = e.keep.isNotEmpty ? e.keep.first.start : 0;
@@ -154,18 +164,14 @@ class ClipEditorController extends ChangeNotifier {
 
   /// 처음 상태에서 뭔가 바뀌었는가. [처음 상태로] 를 켤지 정한다.
   bool get isEdited =>
-      pieces.toKeep().isNotEmpty ||
-      volume != VolumeLevel.normal ||
-      brightness != BrightnessLevel.normal ||
-      rotation != 0;
+      pieces.toKeep().isNotEmpty || !fx.isDefault || rotation != 0;
 
   /// 전부 뺀 상태. 이대로는 적용할 수 없다.
   bool get nothingLeft =>
       pieces.toKeep().isEmpty && !pieces.pieces.every((p) => p.keep);
 
-  /// 지금 고른 내용을 저장 형태로. 소리·밝기·회전은 [apply] 가 따로 쓴다.
-  ClipEdit get currentEdit =>
-      ClipEdit(keep: pieces.toKeep(), volume: volume, brightness: brightness);
+  /// 지금 고른 내용을 저장 형태로. 영상 전체 회전은 [apply] 가 따로 쓴다.
+  ClipEdit get currentEdit => fx.copyWith(keep: pieces.toKeep());
 
   /// 화면에 알린다. [ClipEditorCutActions] 확장에서도 쓰므로 공개해 둔다.
   void refresh() {
@@ -280,8 +286,21 @@ class ClipEditorController extends ChangeNotifier {
     final piece = pieces.pieces[i];
     final isLast = i == pieces.pieces.length - 1;
     final index = i;
+    // 구간 효과(속도·소리)가 바뀌는 곳에서 끊어 그 구간의 값으로 다시 튼다.
+    final here = fx.fxAt(from, rotation);
+    double? fxEnd;
+    for (final b in fx.fxBounds) {
+      if (b > from + 0.01 && b < piece.end - 0.01) {
+        fxEnd = b;
+        break;
+      }
+    }
     p.onEnded = () {
       if (_disposed) return;
+      if (fxEnd != null) {
+        playFrom(fxEnd);
+        return;
+      }
       final n = _nextKept(index);
       if (n != null) {
         playFrom(pieces.pieces[n].start);
@@ -296,21 +315,28 @@ class ClipEditorController extends ChangeNotifier {
     _frameTimer?.cancel();
     _frameReq++;
     frameLoading = false;
+    // 실제 재생 배속 = 미리보기 속도(또는 꾹 눌러 훑기) × 구간 속도.
+    final total = (holding ? holdSpeed : speed) * here.speed;
+    _playSpeed = total;
+    if (total != 1.0 && !holding) _ensureSpeedAudio(total);
     refresh();
     unawaited(
       p.play(
         from,
-        untilSec: isLast ? null : piece.end,
+        untilSec: fxEnd ?? (isLast ? null : piece.end),
         // 5·10배로 훑을 때는 소리가 알아들을 수 없으니 끄고 키프레임만 푼다.
-        muted: volume == VolumeLevel.mute || (holding && holdSpeed >= 5),
-        gain: volume.gain,
-        speed: holding ? holdSpeed : speed,
-        // 10배만 키프레임. 5배는 모든 장면을 풀고, 못 따라가면 재생기가
+        muted: here.volume == VolumeLevel.mute || (holding && holdSpeed >= 5),
+        gain: here.volume.gain,
+        speed: total,
+        // 10배 이상은 키프레임만. 그 아래는 모든 장면을 풀고, 못 따라가면 재생기가
         // 알아서 키프레임으로 내려간다.
-        keyOnly: holding && holdSpeed >= 10,
+        keyOnly: total >= 10,
       ),
     );
   }
+
+  /// 지금 재생 중인 실제 배속(미리보기 속도 × 구간 속도).
+  double _playSpeed = 1.0;
 
   // --- 꾹 눌러 훑기 ---
   //
@@ -494,8 +520,10 @@ class ClipEditorController extends ChangeNotifier {
       if (t != null) p.spedAudio[s] = t;
       // 다른 속도로 바꾼 사이에 끝났으면 지금 속도의 준비 상태를 따른다.
       speedAudioLoading =
-          speed != 1.0 && !p.spedAudio.containsKey(speed) && audio != null;
-      if (t != null && speed == s && playing) playFrom(pos);
+          _playSpeed != 1.0 &&
+          !p.spedAudio.containsKey(_playSpeed) &&
+          audio != null;
+      if (t != null && _playSpeed == s && playing) playFrom(pos);
       refresh();
     });
   }
@@ -564,7 +592,7 @@ class ClipEditorController extends ChangeNotifier {
 
   /// 되돌리기용으로 지금 상태를 찍어 둔다. 바꾸기 직전에 부른다.
   void remember() {
-    _undo.add(_Snapshot(pieces.copy(), volume, brightness, rotation));
+    _undo.add(_Snapshot(pieces.copy(), fx, rotation));
     if (_undo.length > 50) _undo.removeAt(0);
   }
 
@@ -573,8 +601,7 @@ class ClipEditorController extends ChangeNotifier {
     stop();
     final s = _undo.removeLast();
     pieces = s.pieces;
-    volume = s.volume;
-    brightness = s.brightness;
+    fx = s.fx;
     rotation = s.rotation;
     selA = selB = null;
     refresh();
@@ -585,35 +612,13 @@ class ClipEditorController extends ChangeNotifier {
     stop();
     remember();
     pieces = EditPieces(dur, [EditPiece(0, dur, true)]);
-    volume = VolumeLevel.normal;
-    brightness = BrightnessLevel.normal;
+    fx = ClipEdit.none;
     rotation = 0;
     selA = selB = null;
     refresh();
   }
 
-  // --- 소리·밝기·회전 ---
-
-  void setVolume(VolumeLevel v) {
-    if (volume == v) return;
-    stop();
-    remember();
-    volume = v;
-    refresh();
-  }
-
-  void setBrightness(BrightnessLevel b) {
-    if (brightness == b) return;
-    remember();
-    brightness = b;
-    refresh();
-  }
-
-  void rotateBy(int degrees) {
-    remember();
-    rotation = (rotation + degrees) % 360;
-    refresh();
-  }
+  // 소리·밝기·속도·회전을 바꾸는 동작은 editor_fx_actions.dart.
 
   // --- 적용 ---
 

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme.dart';
 import '../editor_controller.dart';
+import 'editor_fx_menu.dart';
 import 'timeline_painters.dart';
 
 /// 시간 막대. 위에서부터 눈금(끌면 이동) · 장면 띠 · 소리 파형.
@@ -99,6 +100,15 @@ class EditorTimeline extends StatelessWidget {
                       // 자리에서 시작돼 앞쪽이 조금씩 잘려 나간다.
                       dragStartBehavior: DragStartBehavior.down,
                       onTapUp: (e) => c.tapStrip(tOf(e.localPosition.dx)),
+                      // 고른 구간(또는 효과가 걸린 칸)을 오른쪽 클릭하면 메뉴.
+                      onSecondaryTapUp: (e) {
+                        final t = tOf(e.localPosition.dx);
+                        final s = c.sel;
+                        if ((s != null && t >= s.lo && t <= s.hi) ||
+                            c.selectFxAt(t)) {
+                          showFxMenu(context, c, e.globalPosition);
+                        }
+                      },
                       onHorizontalDragStart: (e) =>
                           c.beginDrag(tOf(e.localPosition.dx)),
                       onHorizontalDragUpdate: (e) =>
@@ -190,6 +200,26 @@ class EditorTimeline extends StatelessWidget {
                               )
                             : null,
                       ),
+                    // 구간 효과: 청록 테두리 + 아래쪽에 효과 이름.
+                    for (final l in c.fxLabels)
+                      band(
+                        l.range.start,
+                        l.range.end,
+                        rulerH,
+                        stripH + waveH,
+                        BoxDecoration(
+                          color: const Color(0xFF00897B).withValues(alpha: 0.16),
+                          border: Border.all(
+                            color: const Color(0xFF26A69A),
+                            width: 2,
+                          ),
+                        ),
+                        _fxText(
+                          l,
+                          xOf(l.range.end) - xOf(l.range.start),
+                          d.px(14),
+                        ),
+                      ),
                     // 찾은 멈춘 장면: 띠 위쪽 보라색 막대.
                     for (final s in c.stillSpans)
                       band(
@@ -272,4 +302,42 @@ class EditorTimeline extends StatelessWidget {
       },
     );
   }
+}
+
+/// 칸 폭에 맞춰 다 적은 말 → 짧은 말 → 없음.
+Widget? _fxText(FxLabel l, double width, double fontSize) {
+  final style = TextStyle(
+    color: Colors.white,
+    fontSize: fontSize,
+    fontWeight: FontWeight.w700,
+  );
+  double w(String t) =>
+      (TextPainter(
+        text: TextSpan(text: t, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout()).width;
+  final pad = fontSize * 1.2;
+  String? text;
+  if (w(l.text) + pad <= width) {
+    text = l.text;
+  } else if (w(l.short) + pad <= width) {
+    text = l.short;
+  }
+  if (text == null) return null;
+  return Align(
+    alignment: Alignment.bottomCenter,
+    child: Container(
+      margin: EdgeInsets.only(bottom: fontSize * 0.3),
+      padding: EdgeInsets.symmetric(
+        horizontal: fontSize * 0.4,
+        vertical: fontSize * 0.1,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF00796B),
+        borderRadius: BorderRadius.circular(fontSize * 0.3),
+      ),
+      child: Text(text, maxLines: 1, softWrap: false, style: style),
+    ),
+  );
 }

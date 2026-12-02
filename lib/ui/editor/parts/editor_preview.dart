@@ -7,7 +7,7 @@ import '../../../engine/models.dart';
 import '../../format.dart';
 import '../../theme.dart';
 import '../editor_controller.dart';
-import 'editor_controls.dart' show speedLabel;
+import 'editor_controls.dart' show previewSpeedLabel;
 
 /// 미리보기 칸: 장면(밝기·회전 반영) + 빠지는 구간 덮개 + 시각 + 안내 문구.
 class EditorPreview extends StatelessWidget {
@@ -19,7 +19,9 @@ class EditorPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = Dim.of(context);
     final removed = c.canTrim && !c.pieces.pieces[c.pieces.indexAt(c.pos)].keep;
-    final turns = (c.rotation ~/ 90) % 4;
+    // 구간 효과가 있으면 지금 자리의 회전·밝기로 보여준다.
+    final here = c.fxAt(c.pos);
+    final turns = (here.rotation ~/ 90) % 4;
     final player = c.player;
 
     Widget still() {
@@ -42,7 +44,7 @@ class EditorPreview extends StatelessWidget {
     }
     img = RotatedBox(quarterTurns: turns, child: img);
     img = ColorFiltered(
-      colorFilter: brightnessFilter(c.brightness),
+      colorFilter: brightnessFilter(here.brightness),
       child: img,
     );
 
@@ -193,7 +195,7 @@ class EditorPreview extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(d.px(4)),
                               ),
                               child: Text(
-                                speedLabel(s),
+                                previewSpeedLabel(s),
                                 style: TextStyle(
                                   color: c.holdSpeed == s
                                       ? const Color(0xFFC62828)
@@ -218,8 +220,31 @@ class EditorPreview extends StatelessWidget {
                         borderRadius: BorderRadius.circular(d.px(6)),
                       ),
                       child: Text(
-                        '${speedLabel(c.speed)}속'
-                        '${c.speedAudioLoading ? '  ·  소리 준비 중' : ''}',
+                        '${previewSpeedLabel(c.speed)}속'
+                        '${c.speedAudioLoading && here.speed == 1.0 ? '  ·  소리 준비 중' : ''}',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: d.px(20),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  // 속도 효과를 건 구간: 만들어질 영상의 속도(청록, 띠의 효과 색).
+                  if (!c.holding && here.speed != 1.0) ...[
+                    SizedBox(width: d.px(8)),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: d.px(12),
+                        vertical: d.px(6),
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF00796B),
+                        borderRadius: BorderRadius.circular(d.px(6)),
+                      ),
+                      child: Text(
+                        speedLabel(here.speed) +
+                            (c.speedAudioLoading ? '  ·  소리 준비 중' : ''),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: d.px(20),

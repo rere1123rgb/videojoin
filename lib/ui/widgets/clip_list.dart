@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../engine/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import 'bulk_actions.dart';
 import 'clip_editor.dart';
 import 'common.dart';
 
@@ -56,6 +57,13 @@ class ClipList extends StatelessWidget {
             ),
           ],
         ),
+        if (clips.isNotEmpty) ...[
+          SizedBox(height: d.px(10)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: BulkActionsRow(state: state),
+          ),
+        ],
         SizedBox(height: d.px(10)),
 
         // 조작 방법 안내. 툴팁은 마우스를 올려야 보이고 "처음 몇 번만" 안내는
@@ -538,12 +546,18 @@ class _ClipInfo extends StatelessWidget {
       _Tag(spec.frameRate.label),
       if (clip.edit.isTrimmed)
         _Tag(
-          '✂ ${formatDuration(clip.effectiveDuration)}만 사용 '
+          '✂ ${formatDuration(clip.edit.keep.fold<double>(0, (s, r) => s + r.length))}만 사용 '
           '(원래 ${formatDuration(spec.durationSec)})',
           color: AppColors.primary,
         )
       else
         _Tag(formatDuration(spec.durationSec)),
+      // 속도를 바꿨으면 실제로 만들어지는 길이.
+      if (clip.edit.speed != 1.0 || clip.edit.speedAt.isNotEmpty)
+        _Tag(
+          '만들면 ${formatDuration(clip.effectiveDuration)}',
+          color: AppColors.primary,
+        ),
       _Tag(formatBytes(spec.fileSize)),
       if (spec.isHdr) _Tag(spec.hdrKind, color: AppColors.warning),
       if (!spec.hasAudio) _Tag('소리 없음', color: AppColors.warning),
@@ -554,6 +568,10 @@ class _ClipInfo extends StatelessWidget {
         _Tag('소리: ${clip.edit.volume.label}', color: AppColors.primary),
       if (clip.edit.brightness != BrightnessLevel.normal)
         _Tag('밝기: ${clip.edit.brightness.label}', color: AppColors.primary),
+      if (clip.edit.speed != 1.0)
+        _Tag('속도: ${speedLabel(clip.edit.speed)}', color: AppColors.primary),
+      if (clip.edit.hasRangeFx)
+        _Tag('구간 효과 있음', color: AppColors.primary),
     ];
 
     return Column(
