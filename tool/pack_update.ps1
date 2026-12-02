@@ -96,7 +96,12 @@ try {
     $pf = Join-Path $personal.VJ_DRIVE_DIR '영상합치기-판정보.json'
     if (Test-Path -LiteralPath $pf) { $prev = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json }
   } else {
-    $prev = Invoke-RestMethod -UseBasicParsing 'https://github.com/rere1123rgb/videojoin/releases/latest/download/version.json'
+    # 'latest' 는 방금 만든 이번 릴리스(아직 version.json 없음)일 수 있어서, 이번 태그를 뺀 가장 최근 릴리스를 본다.
+    $prevTag = gh release list --repo rere1123rgb/videojoin --json tagName,createdAt --jq '.[].tagName' |
+      Where-Object { $_ -and $_ -ne $Tag } | Select-Object -First 1
+    if ($prevTag) {
+      $prev = Invoke-RestMethod -UseBasicParsing "https://github.com/rere1123rgb/videojoin/releases/download/$prevTag/version.json"
+    }
   }
 } catch { $prev = $null }
 $ffId = Sha (Join-Path $SourceDir 'ffmpeg.exe')
