@@ -39,14 +39,20 @@ class AppColors {
 ///   4K + 150%  → 논리 2560 → 1.15배
 ///   4K + 200%  → 논리 1920 → 1.0배
 ///   FHD + 100% → 논리 1920 → 1.0배
+///   FHD + 150% → 논리 1280 → 0.7배
 /// 어느 환경에서든 실제 눈에 보이는 크기가 비슷해진다.
+///
+/// 논리 1920 보다 좁은 화면도 줄인다. 1.0 에서 멈추면 FHD 150% 에서 Windows
+/// 배율이 한 번 더 얹혀 모든 것이 1.5배로 거대해진다(창 안에 다 들어가지도 않음).
+/// 0.7 밑으로는 줄이지 않는다(작은 노트북에서 글자가 너무 작아지지 않게).
+/// 그래도 크거나 작으면 사용자가 화면 배율로 고친다.
 double autoUiScale() {
   try {
     final view = ui.PlatformDispatcher.instance.views.first;
     final logicalWidth =
         view.display.size.width / view.display.devicePixelRatio;
     final scale = logicalWidth / 1920.0;
-    return scale.clamp(1.0, 1.6);
+    return scale.clamp(0.7, 1.6);
   } on Object {
     return 1.0;
   }

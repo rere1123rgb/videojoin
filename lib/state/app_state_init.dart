@@ -149,8 +149,8 @@ extension AppStateInit on AppState {
   }
 
   Future<void> setUiScaleBoost(double v) async {
-    uiScaleBoost = v;
-    await _prefs?.setDouble('uiScaleBoost', v);
+    uiScaleBoost = v.clamp(0.5, 2.0);
+    await _prefs?.setDouble('uiScaleBoost', uiScaleBoost);
     notifyListeners();
   }
 
