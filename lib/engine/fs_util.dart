@@ -13,11 +13,13 @@ bool forceDeleteDir(Directory dir, {bool recursive = true}) {
     // rd 로 재시도.
   }
   try {
-    Process.runSync(
-      'cmd',
-      ['/c', 'rd', if (recursive) '/s', '/q', dir.path],
-      runInShell: false,
-    );
+    Process.runSync('cmd', [
+      '/c',
+      'rd',
+      if (recursive) '/s',
+      '/q',
+      dir.path,
+    ], runInShell: false);
   } on Object {
     // 반환값으로 판단한다.
   }

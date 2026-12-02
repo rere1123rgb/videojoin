@@ -89,6 +89,12 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
   final ScrollController _scroll = ScrollController();
   final GlobalKey _headerKey = GlobalKey();
   final GlobalKey _controlsKey = GlobalKey();
+
+  /// 장면 띠 + 재생 줄(재생·이동·속도). 창이 낮아도 이것까지는 굴리지 않고
+  /// 보이게 미리보기를 줄인다.
+  final GlobalKey _essentialKey = GlobalKey();
+  double? _essH;
+  double? _headH;
   final GlobalKey _footerKey = GlobalKey();
   double? _restH;
   double? _footerH;
@@ -177,11 +183,44 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
-    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+    // 배율·길이 칸에 숫자를 적는 동안에는 단축키(스페이스·I·O·C·X·Z 등)를 쓰지 않는다.
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused != null &&
+        focused.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyEventResult.ignored;
     }
     final kb = HardwareKeyboard.instance;
-    final step = kb.isShiftPressed ? 5.0 : (kb.isControlPressed ? 0.1 : 1.0);
+    final arrow =
+        e.logicalKey == LogicalKeyboardKey.arrowLeft ||
+        e.logicalKey == LogicalKeyboardKey.arrowRight;
+    final plain = !kb.isShiftPressed && !kb.isControlPressed;
+    // 방향키를 꾹 누르고 있으면(키 반복이 오면) 한 칸씩 넘기는 대신 빠르게
+    // 훑는다. 손을 떼면(KeyUp) 원래대로. Ctrl·Shift 를 같이 누르면 예전처럼
+    // 단위만큼 계속 넘긴다.
+    if (arrow && e is KeyUpEvent) {
+      if (!_c.holding) return KeyEventResult.ignored;
+      _c.endHold();
+      return KeyEventResult.handled;
+    }
+    if (arrow && e is KeyRepeatEvent && plain) {
+      if (!_c.holding) {
+        final key = e.logicalKey;
+        _c.startHold(
+          key == LogicalKeyboardKey.arrowRight ? 1 : -1,
+          stillPressed: () =>
+              HardwareKeyboard.instance.logicalKeysPressed.contains(key),
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    // 넘김 단위는 사용자가 바꾼다(기본 Ctrl 0.1초 · 그냥 1초 · Shift 10분).
+    final steps = _c.state.seekSteps;
+    final step = kb.isShiftPressed
+        ? steps[2]
+        : (kb.isControlPressed ? steps[0] : steps[1]);
     final k = e.logicalKey;
     if (k == LogicalKeyboardKey.arrowLeft) {
       _c.seek(_c.pos - step);
@@ -204,14 +243,47 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
       _c.clearSelection();
     } else if (k == LogicalKeyboardKey.keyZ && kb.isControlPressed) {
       _c.undo();
+    } else if (!kb.isControlPressed &&
+        e is KeyDownEvent &&
+        (k == LogicalKeyboardKey.keyC ||
+            k == LogicalKeyboardKey.keyX ||
+            k == LogicalKeyboardKey.keyZ)) {
+      // 곰플레이어와 같은 재생 속도 키: C 빠르게, X 느리게, Z 1배.
+      if (k == LogicalKeyboardKey.keyC) {
+        _c.faster();
+      } else if (k == LogicalKeyboardKey.keyX) {
+        _c.slower();
+      } else {
+        _c.normalSpeed();
+      }
     } else {
       return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
   }
 
+  /// 미리보기 손잡이를 끄는 중의 높이(배율 적용된 값).
+  double? _dragPreviewH;
+
+  void _setZoom(double v) {
+    widget.state.setEditorZoom(v);
+    setState(() {
+      // 배율이 바뀌면 재어 둔 높이들은 다시 잰다.
+      _restH = _footerH = _essH = _headH = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    // 편집 창만의 화면 배율(사용자가 정함). 좁은 화면에서 버튼이 두 줄이 되면 줄인다.
+    final base = Dim.of(context).scale;
+    return UiScale(
+      factor: base * widget.state.editorZoom,
+      child: Builder(builder: _buildScaled),
+    );
+  }
+
+  Widget _buildScaled(BuildContext context) {
     final d = Dim.of(context);
     final screen = MediaQuery.of(context).size;
     final w = (screen.width * 0.94).clamp(600.0, d.px(1320));
@@ -232,10 +304,12 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
             width: w,
             height: h,
             child: Padding(
+              // 오른쪽은 스크롤 막대 자리만 남기고 창 끝에 붙인다. 내용의 오른쪽
+              // 여백은 아래에서 왼쪽(22)과 같게 맞춘다.
               padding: EdgeInsets.fromLTRB(
                 d.px(22),
                 d.px(14),
-                d.px(22),
+                d.px(4),
                 d.px(14),
               ),
               // 글씨가 크면 버튼들이 화면을 다 차지해 미리보기가 사라질 수 있다.
@@ -247,15 +321,44 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                   final restGuess = _restH ?? d.px(520);
                   final footerH = _footerH ?? d.px(70);
                   final scrollH = box.maxHeight - footerH;
-                  final previewH = (scrollH - restGuess - 2).clamp(
-                    240.0,
+                  // 미리보기는 보통 240 이상이지만, 창이 낮아 재생 줄이 아래로
+                  // 숨을 때는 그 줄이 보일 만큼 줄인다(그래도 140 은 남긴다).
+                  // 작은 화면·큰 배율의 기본 창에서 [재생]·속도 버튼이 굴려야
+                  // 보였다.
+                  final headH = _headH ?? d.px(56);
+                  final essH = _essH ?? d.px(200);
+                  final minPreview = (scrollH - headH - essH - d.px(12))
+                      .clamp(d.px(140) < 240 ? d.px(140) : 240.0, 240.0)
+                      .toDouble();
+                  final autoH = (scrollH - restGuess - 2).clamp(
+                    minPreview,
                     double.infinity,
                   );
+                  // 사용자가 손잡이로 정한 높이가 있으면 그것(배율을 곱해서).
+                  final userH =
+                      _dragPreviewH ??
+                      (widget.state.editorPreviewH == null
+                          ? null
+                          : widget.state.editorPreviewH! * d.scale);
+                  final maxH = (scrollH - headH - d.px(20)) < d.px(100)
+                      ? d.px(100)
+                      : scrollH - headH - d.px(20);
+                  final previewH = userH == null
+                      ? autoH
+                      : userH.clamp(d.px(100), maxH).toDouble();
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (!mounted) return;
                     final h1 = _headerKey.currentContext?.size?.height ?? 0;
                     final h2 = _controlsKey.currentContext?.size?.height ?? 0;
                     final h3 = _footerKey.currentContext?.size?.height ?? 0;
+                    final h4 = _essentialKey.currentContext?.size?.height ?? 0;
+                    if (h1 > 0 &&
+                        (_headH == null || (h1 - _headH!).abs() > 1)) {
+                      setState(() => _headH = h1);
+                    }
+                    if (h4 > 0 && (_essH == null || (h4 - _essH!).abs() > 1)) {
+                      setState(() => _essH = h4);
+                    }
                     final measured = h1 + h2 + d.px(10);
                     final restChanged =
                         h2 > 0 &&
@@ -282,7 +385,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                           thumbVisibility: true,
                           child: SingleChildScrollView(
                             controller: _scroll,
-                            padding: EdgeInsets.only(right: d.px(12)),
+                            padding: EdgeInsets.only(right: d.px(18)),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -293,6 +396,8 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                                     position: widget.position,
                                     count: widget.count,
                                     onReset: _askReset,
+                                    zoom: widget.state.editorZoom,
+                                    onZoom: _setZoom,
                                   ),
                                 ),
                                 SizedBox(height: d.px(10)),
@@ -301,23 +406,55 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                                   height: previewH,
                                   child: EditorPreview(_c),
                                 ),
+                                // 끌어서 미리보기 크기 바꾸기(비율은 영상에 맞춰 저절로).
+                                PreviewResizeHandle(
+                                  onDrag: (dy) => setState(() {
+                                    _dragPreviewH =
+                                        (_dragPreviewH ?? previewH) + dy;
+                                  }),
+                                  onDragEnd: () {
+                                    final v = _dragPreviewH;
+                                    if (v != null) {
+                                      widget.state.setEditorPreviewH(
+                                        v.clamp(d.px(100), maxH) / d.scale,
+                                      );
+                                    }
+                                    setState(() => _dragPreviewH = null);
+                                  },
+                                ),
                                 Column(
                                   key: _controlsKey,
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    SizedBox(height: d.px(8)),
                                     if (_c.canTrim) ...[
-                                      EditorTimeline(_c),
-                                      SizedBox(height: d.px(8)),
-                                      EditorTransportRow(_c),
+                                      KeyedSubtree(
+                                        key: _essentialKey,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            SizedBox(height: d.px(8)),
+                                            EditorTimeline(_c),
+                                            SizedBox(height: d.px(8)),
+                                            EditorTransportRow(_c),
+                                          ],
+                                        ),
+                                      ),
                                       SizedBox(height: d.px(10)),
                                       EditorCutRow(_c),
-                                    ] else
+                                      // 아래(멈춘 장면 찾기 + 소리·밝기·회전)는 한 묶음.
+                                      SizedBox(height: d.px(12)),
+                                      const Divider(height: 1),
+                                      SizedBox(height: d.px(12)),
+                                      EditorStillPanel(_c),
+                                    ] else ...[
+                                      SizedBox(height: d.px(8)),
                                       NoticeBar.info(
                                         '이 영상은 길이를 읽지 못해 자를 수 없습니다.',
                                         detail: '소리·밝기·회전은 바꿀 수 있습니다.',
                                       ),
+                                    ],
                                     SizedBox(height: d.px(12)),
                                     EditorAdjustRow(_c),
                                     SizedBox(height: d.px(6)),
@@ -330,24 +467,27 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                       ),
                       KeyedSubtree(
                         key: _footerKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(height: d.px(4)),
-                            const Divider(height: 1),
-                            SizedBox(height: d.px(10)),
-                            EditorFooter(
-                              c: _c,
-                              onPrevious: widget.position > 1
-                                  ? () => _navigate(EditorExit.previous)
-                                  : null,
-                              onNext: widget.position < widget.count
-                                  ? () => _navigate(EditorExit.next)
-                                  : null,
-                              onCancel: _cancel,
-                              onApply: _applyAndClose,
-                            ),
-                          ],
+                        child: Padding(
+                          padding: EdgeInsets.only(right: d.px(18)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(height: d.px(4)),
+                              const Divider(height: 1),
+                              SizedBox(height: d.px(10)),
+                              EditorFooter(
+                                c: _c,
+                                onPrevious: widget.position > 1
+                                    ? () => _navigate(EditorExit.previous)
+                                    : null,
+                                onNext: widget.position < widget.count
+                                    ? () => _navigate(EditorExit.next)
+                                    : null,
+                                onCancel: _cancel,
+                                onApply: _applyAndClose,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],

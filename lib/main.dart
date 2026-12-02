@@ -9,7 +9,15 @@ import 'package:window_manager/window_manager.dart';
 import 'state/app_state.dart';
 import 'ui/home_screen.dart';
 import 'ui/theme.dart';
+import 'ui/editor/editor_debug.dart';
 import 'ui/widgets/signature.dart';
+
+/// 창 제목. 진단 모드로 띄운 것은 따로 녹화할 수 있게 '(진단)' 을 붙인다
+/// (평소 쓰는 창과 제목이 같으면 녹화 도구가 어느 창인지 모른다).
+String get _windowTitle {
+  final base = kReleaseTag.isEmpty ? '영상 합치기' : '영상 합치기 ($kReleaseTag)';
+  return editorDebugEnabled ? '$base (진단)' : base;
+}
 
 /// [args] 로 영상 경로가 들어오면 시작하자마자 목록에 올린다.
 Future<void> main(List<String> args) async {
@@ -22,7 +30,7 @@ Future<void> main(List<String> args) async {
     size: plan.size,
     minimumSize: plan.minimumSize,
     center: true,
-    title: kReleaseTag.isEmpty ? '영상 합치기' : '영상 합치기 ($kReleaseTag)',
+    title: _windowTitle,
     titleBarStyle: TitleBarStyle.normal,
   );
   await windowManager.waitUntilReadyToShow(options, () async {
@@ -33,6 +41,10 @@ Future<void> main(List<String> args) async {
   await _keepWindowOnScreen();
 
   final state = AppState();
+  // 업데이트 도우미가 다시 켤 때 붙이는 표시. 영상 파일 목록이 아니다.
+  if (args.contains('--updated')) state.updateLaunchNote = 'updated';
+  if (args.contains('--update-failed')) state.updateLaunchNote = 'failed';
+  args = args.where((a) => !a.startsWith('--update')).toList();
   runApp(VideoJoinApp(state: state));
   await state.init();
 
@@ -143,7 +155,7 @@ class VideoJoinApp extends StatelessWidget {
       builder: (context, _) {
         final scale = autoUiScale() * state.uiScaleBoost;
         return MaterialApp(
-          title: kReleaseTag.isEmpty ? '영상 합치기' : '영상 합치기 ($kReleaseTag)',
+          title: _windowTitle,
           debugShowCheckedModeBanner: false,
           theme: buildAppTheme(scale),
           home: UiScale(

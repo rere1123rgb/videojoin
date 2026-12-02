@@ -26,10 +26,12 @@ extension AppStateOptions on AppState {
   }
 
   /// 직접 입력을 켰으면 그 값을, 아니면 프리셋 값을 쓴다.
-  int get effectiveWidth =>
-      useCustomResolution ? AppState._even(customWidth) : (resolution?.width ?? 1920);
-  int get effectiveHeight =>
-      useCustomResolution ? AppState._even(customHeight) : (resolution?.height ?? 1080);
+  int get effectiveWidth => useCustomResolution
+      ? AppState._even(customWidth)
+      : (resolution?.width ?? 1920);
+  int get effectiveHeight => useCustomResolution
+      ? AppState._even(customHeight)
+      : (resolution?.height ?? 1080);
 
   Rational get effectiveFps => useCustomFps
       ? Rational.fromDouble(customFpsValue)

@@ -3,7 +3,7 @@
 //
 //   $env:VJ_SNAPSHOT_DIR = 'C:\some\dir'; flutter test test/visual/editor_snapshot_test.dart
 //
-// 화면이 잠겨 있거나 원격 세션이라 실제 창을 캡처할 수 없을 때도 쓸 수 있다.
+// 화면이 잠겨 있어 실제 창을 캡처할 수 없을 때도 쓸 수 있다.
 
 import 'dart:io';
 import 'dart:ui' as ui;

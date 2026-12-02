@@ -8,7 +8,7 @@ import '../editor_controller.dart';
 import 'timeline_painters.dart';
 
 /// 시간 막대. 위에서부터 눈금(끌면 이동) · 장면 띠 · 소리 파형.
-/// 장면 띠와 파형 위를 끌면 구간이 골라진다.
+/// 장면 띠와 파형 위를 끌면 구간이 골라진다. 프리미어 등과 같은 약속이다.
 class EditorTimeline extends StatelessWidget {
   final ClipEditorController c;
 
@@ -60,6 +60,7 @@ class EditorTimeline extends StatelessWidget {
             children: [
               Column(
                 children: [
+                  // 눈금: 누르거나 끌면 그 자리로 이동
                   MouseRegion(
                     cursor: SystemMouseCursors.resizeLeftRight,
                     child: GestureDetector(
@@ -89,12 +90,13 @@ class EditorTimeline extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // 장면 띠 + 파형: 끌어서 구간 고르기
                   MouseRegion(
                     cursor: SystemMouseCursors.precise,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      // 누른 자리부터 고르게 한다. 기본값이면 몇 픽셀 움직인 뒤의
-                      // 자리에서 시작돼 앞쪽이 잘린다.
+                      // 누른 자리부터 고르게 한다. 기본값이면 손이 몇 픽셀 움직인 뒤의
+                      // 자리에서 시작돼 앞쪽이 조금씩 잘려 나간다.
                       dragStartBehavior: DragStartBehavior.down,
                       onTapUp: (e) => c.tapStrip(tOf(e.localPosition.dx)),
                       onHorizontalDragStart: (e) =>
@@ -166,6 +168,7 @@ class EditorTimeline extends StatelessWidget {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
+                    // 빠지는 부분
                     for (final p in c.pieces.pieces.where((p) => !p.keep))
                       band(
                         p.start,
@@ -187,7 +190,17 @@ class EditorTimeline extends StatelessWidget {
                               )
                             : null,
                       ),
-                    // 구간 시작만 찍은 상태: 굵은 노란 선 + '시작' 깃발(가는 선은 눈에 안 띈다).
+                    // 찾은 멈춘 장면: 띠 위쪽 보라색 막대.
+                    for (final s in c.stillSpans)
+                      band(
+                        s.start,
+                        s.end,
+                        rulerH,
+                        d.px(10),
+                        const BoxDecoration(color: Color(0xFF8E24AA)),
+                      ),
+                    // 구간 시작만 찍은 상태
+                    // 굵은 노란 선 + '시작' 깃발. 가는 선 하나로는 찍힌 줄 몰랐다.
                     if (a != null && b == null) ...[
                       Positioned(
                         left: xOf(a) - d.px(2.5),
@@ -201,7 +214,9 @@ class EditorTimeline extends StatelessWidget {
                         top: rulerH,
                         child: Container(
                           padding: EdgeInsets.symmetric(
-                              horizontal: d.px(6), vertical: d.px(2)),
+                            horizontal: d.px(6),
+                            vertical: d.px(2),
+                          ),
                           color: Colors.amber,
                           child: Text(
                             '시작',
@@ -214,6 +229,7 @@ class EditorTimeline extends StatelessWidget {
                         ),
                       ),
                     ],
+                    // 고른 구간
                     if (a != null && b != null && (dragging || sel != null))
                       band(
                         a < b ? a : b,
@@ -225,6 +241,7 @@ class EditorTimeline extends StatelessWidget {
                           border: Border.all(color: Colors.amber, width: 2.5),
                         ),
                       ),
+                    // 지금 위치
                     Positioned(
                       left: xOf(c.pos) - d.px(1.5),
                       top: 0,

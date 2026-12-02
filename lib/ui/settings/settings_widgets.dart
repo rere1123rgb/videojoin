@@ -24,11 +24,12 @@ class _CheckRow extends StatelessWidget {
   final String note;
   final VoidCallback onTap;
 
-  const _CheckRow(
-      {required this.on,
-      required this.title,
-      required this.note,
-      required this.onTap});
+  const _CheckRow({
+    required this.on,
+    required this.title,
+    required this.note,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -40,21 +41,31 @@ class _CheckRow extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: d.px(14), vertical: d.px(10)),
         child: Row(
           children: [
-            Icon(on ? Icons.check_box : Icons.check_box_outline_blank,
-                color: on ? AppColors.primary : AppColors.textSub,
-                size: d.px(28)),
+            Icon(
+              on ? Icons.check_box : Icons.check_box_outline_blank,
+              color: on ? AppColors.primary : AppColors.textSub,
+              size: d.px(28),
+            ),
             SizedBox(width: d.px(12)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title,
-                      style: TextStyle(
-                          fontSize: d.px(18), fontWeight: FontWeight.w700)),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: d.px(18),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   SizedBox(height: d.px(2)),
-                  Text(note,
-                      style: TextStyle(
-                          fontSize: d.px(15), color: AppColors.textSub)),
+                  Text(
+                    note,
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.textSub,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -73,12 +84,13 @@ class _PillRow<T> extends StatelessWidget {
   final String Function(T) text;
   final void Function(T) onSelect;
 
-  const _PillRow(
-      {required this.label,
-      required this.values,
-      required this.selected,
-      required this.text,
-      required this.onSelect});
+  const _PillRow({
+    required this.label,
+    required this.values,
+    required this.selected,
+    required this.text,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -90,11 +102,14 @@ class _PillRow<T> extends StatelessWidget {
       children: [
         Padding(
           padding: EdgeInsets.only(right: d.px(4)),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: d.px(16),
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSub)),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: d.px(16),
+              fontWeight: FontWeight.w700,
+              color: AppColors.textSub,
+            ),
+          ),
         ),
         for (final v in values)
           _Pill(
@@ -112,8 +127,11 @@ class _Pill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _Pill(
-      {required this.text, required this.selected, required this.onTap});
+  const _Pill({
+    required this.text,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -128,19 +146,26 @@ class _Pill extends StatelessWidget {
           // alignment 를 주면 Wrap 안에서 줄 전체 폭으로 늘어난다.
           // 높이는 위아래 여백으로 맞춘다(약 42px).
           constraints: BoxConstraints(minWidth: d.px(64)),
-          padding: EdgeInsets.symmetric(horizontal: d.px(18), vertical: d.px(9)),
+          padding: EdgeInsets.symmetric(
+            horizontal: d.px(18),
+            vertical: d.px(9),
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(d.px(21)),
             border: Border.all(
-                color: selected ? AppColors.primary : AppColors.border,
-                width: 1.5),
+              color: selected ? AppColors.primary : AppColors.border,
+              width: 1.5,
+            ),
           ),
-          child: Text(text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: d.px(16),
-                  fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : AppColors.text)),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: d.px(16),
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : AppColors.text,
+            ),
+          ),
         ),
       ),
     );

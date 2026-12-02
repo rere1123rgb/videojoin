@@ -11,7 +11,8 @@ extension AppStateInit on AppState {
   Future<void> init() async {
     final found = FFTools.locate();
     if (found == null) {
-      fatalError = 'ffmpeg 파일을 찾을 수 없습니다.\n'
+      fatalError =
+          'ffmpeg 파일을 찾을 수 없습니다.\n'
           '프로그램을 다시 설치해 주세요.';
       initialized = true;
       notifyListeners();
@@ -23,19 +24,33 @@ extension AppStateInit on AppState {
     outputDir = _prefs?.getString('outputDir') ?? AppState._defaultOutputDir();
     useGpu = _prefs?.getBool('useGpu') ?? true;
     uiScaleBoost = _prefs?.getDouble('uiScaleBoost') ?? 1.0;
+    editorZoom = (_prefs?.getDouble('editorZoom') ?? 1.0).clamp(0.5, 2.0);
+    editorPreviewH = _prefs?.getDouble('editorPreviewH');
+    stopOnMark = _prefs?.getBool('stopOnMark') ?? false;
+    final steps = _prefs?.getStringList('seekSteps');
+    if (steps != null && steps.length == 3) {
+      final v = steps.map(double.tryParse).toList();
+      if (v.every((x) => x != null && x >= 0.1 && x <= 3600)) {
+        seekSteps = v.cast<double>();
+      }
+    }
+    updateNoPopup = _prefs?.getBool('updateNoPopup') ?? false;
+    updateAuto = _prefs?.getBool('updateAuto') ?? false;
     openFolderWhenDone = _prefs?.getBool('openFolderWhenDone') ?? false;
     preventSleep = _prefs?.getBool('preventSleep') ?? false;
     smoothTransitions = _prefs?.getBool('smoothTransitions') ?? false;
     // 예전 버전은 'transitionColor'(black/white)만 저장했다.
     final oldColor = _prefs?.getString('transitionColor');
     transitionStyle = TransitionStyle.values.firstWhere(
-        (c) => c.name == _prefs?.getString('transitionStyle'),
-        orElse: () => oldColor == 'white'
-            ? TransitionStyle.dipWhite
-            : TransitionStyle.dipBlack);
+      (c) => c.name == _prefs?.getString('transitionStyle'),
+      orElse: () => oldColor == 'white'
+          ? TransitionStyle.dipWhite
+          : TransitionStyle.dipBlack,
+    );
     transitionLength = TransitionLength.values.firstWhere(
-        (c) => c.name == _prefs?.getString('transitionLength'),
-        orElse: () => TransitionLength.normal);
+      (c) => c.name == _prefs?.getString('transitionLength'),
+      orElse: () => TransitionLength.normal,
+    );
     fadeEnds = _prefs?.getBool('fadeEnds') ?? false;
     autoNaming = _prefs?.getBool('autoNaming') ?? true;
     nameSuffix = _prefs?.getString('nameSuffix') ?? '';
@@ -53,7 +68,6 @@ extension AppStateInit on AppState {
     if (!encoders.anyGpu) useGpu = false;
     notifyListeners();
   }
-
 
   /// 시작할 때 바로가기를 점검한다.
   ///
@@ -99,6 +113,39 @@ extension AppStateInit on AppState {
         // 무시
       }
     }
+  }
+
+  Future<void> setStopOnMark(bool v) async {
+    stopOnMark = v;
+    await _prefs?.setBool('stopOnMark', v);
+    notifyListeners();
+  }
+
+  Future<void> setEditorZoom(double v) async {
+    editorZoom = v.clamp(0.5, 2.0);
+    await _prefs?.setDouble('editorZoom', editorZoom);
+    notifyListeners();
+  }
+
+  /// null 이면 자동 크기로 되돌린다.
+  Future<void> setEditorPreviewH(double? v) async {
+    editorPreviewH = v;
+    if (v == null) {
+      await _prefs?.remove('editorPreviewH');
+    } else {
+      await _prefs?.setDouble('editorPreviewH', v);
+    }
+  }
+
+  /// 넘김 단위 세 개를 한꺼번에 바꾼다(0.1~3600초).
+  Future<void> setSeekSteps(List<double> v) async {
+    if (v.length != 3 || v.any((x) => x < 0.1 || x > 3600)) return;
+    seekSteps = List.of(v);
+    await _prefs?.setStringList(
+      'seekSteps',
+      v.map((x) => x.toString()).toList(),
+    );
+    notifyListeners();
   }
 
   Future<void> setUiScaleBoost(double v) async {

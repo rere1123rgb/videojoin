@@ -1,5 +1,6 @@
 // 화면·소리 길이가 서로 다른 영상(소리가 더 김 / 늦게 시작 / 일찍 끝남)을
-// 이어도 이음매에 구멍이 나지 않는지 잰다.
+// 이어도 이음매에 구멍이 나지 않는지 잰다. 고치기 전: 소리가 0.15초 긴
+// 영상 뒤에서 화면이 0.19초 멈추고, 소리가 0.1~0.18초 비었다.
 //
 //   flutter test test/seam_gap_e2e_test.dart
 
@@ -113,9 +114,9 @@ void main() {
       final a = await _pts(s.outputPath, 'a:0');
       final vStep = _maxStep(v), aStep = _maxStep(a);
       printOnFailure('max video step ${vStep * 1000}ms, audio ${aStep * 1000}ms');
-      // 한 프레임(33ms) + AAC 한 덩어리(21ms) 정도까지는 남는다.
+      // 한 프레임(33ms) + AAC 한 덩어리(21ms) 정도까지는 남는다(고치기 전 190ms).
       expect(vStep, lessThan(0.07));
-      // 겹치기에서 소리가 늦게 시작하는 영상은 52ms 가 남는다.
+      // 겹치기에서 소리가 늦게 시작하는 영상은 52ms 가 남는다(고치기 전부터).
       expect(aStep, lessThan(style == null ? 0.03 : 0.07));
       expect((v.last - a.last).abs(), lessThan(0.06), reason: '끝에서 화면·소리 어긋남');
     }, timeout: const Timeout(Duration(minutes: 3)));

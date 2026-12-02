@@ -18,13 +18,14 @@ extension AppStateClips on AppState {
       final dir = Directory(raw);
       if (dir.existsSync()) {
         try {
-          final inner = dir
-              .listSync()
-              .whereType<File>()
-              .map((f) => f.path)
-              .where(isVideoFile)
-              .toList()
-            ..sort(naturalCompare);
+          final inner =
+              dir
+                  .listSync()
+                  .whereType<File>()
+                  .map((f) => f.path)
+                  .where(isVideoFile)
+                  .toList()
+                ..sort(naturalCompare);
           files.addAll(inner);
         } on Object {
           // 접근 불가 폴더는 건너뛴다.
@@ -38,9 +39,13 @@ extension AppStateClips on AppState {
 
     // 이미 목록에 있는 파일은 다시 넣지 않는다. 같은 파일을 두 번
     // 끌어다 놓는 건 대개 실수다.
-    final existing = clips.map((c) => p.normalize(c.spec.path).toLowerCase()).toSet();
+    final existing = clips
+        .map((c) => p.normalize(c.spec.path).toLowerCase())
+        .toSet();
     final fresh = files
-        .where((f) => !existing.contains(p.normalize(p.absolute(f)).toLowerCase()))
+        .where(
+          (f) => !existing.contains(p.normalize(p.absolute(f)).toLowerCase()),
+        )
         .toList();
 
     duplicateSkipped = files.length - fresh.length;
@@ -55,10 +60,13 @@ extension AppStateClips on AppState {
     notifyListeners();
 
     final prober = Prober(tools!);
-    final specs = await prober.probeAll(fresh, onProgress: (done, total) {
-      loadDone = done;
-      notifyListeners();
-    });
+    final specs = await prober.probeAll(
+      fresh,
+      onProgress: (done, total) {
+        loadDone = done;
+        notifyListeners();
+      },
+    );
 
     for (final s in specs) {
       clips.add(ClipItem(id: '${_idSeq++}', spec: s));
@@ -207,12 +215,14 @@ extension AppStateClips on AppState {
       );
 
       for (var i = 0; i < specs.length; i++) {
-        clips.add(ClipItem(
-          id: '${_idSeq++}',
-          spec: specs[i],
-          userRotation: entries[i].rotation,
-          edit: AppState._fitEdit(entries[i].edit, specs[i]),
-        ));
+        clips.add(
+          ClipItem(
+            id: '${_idSeq++}',
+            spec: specs[i],
+            userRotation: entries[i].rotation,
+            edit: AppState._fitEdit(entries[i].edit, specs[i]),
+          ),
+        );
       }
 
       loading = false;

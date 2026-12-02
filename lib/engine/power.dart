@@ -24,9 +24,10 @@ class KeepAwake {
     _looked = true;
     if (!Platform.isWindows) return null;
     try {
-      _setState = DynamicLibrary.open('kernel32.dll').lookupFunction<
-          Uint32 Function(Uint32),
-          int Function(int)>('SetThreadExecutionState');
+      _setState = DynamicLibrary.open('kernel32.dll')
+          .lookupFunction<Uint32 Function(Uint32), int Function(int)>(
+            'SetThreadExecutionState',
+          );
     } on Object {
       // 절전 방지만 포기하고 인코딩은 계속한다.
       _setState = null;

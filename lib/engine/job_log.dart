@@ -15,7 +15,8 @@ class JobLog {
 
   /// %LOCALAPPDATA%\videojoin\logs\ 아래. 엔진이 Flutter 없이도 돌도록 path_provider 대신 환경변수를 쓴다.
   static Directory logDirectory() {
-    final base = Platform.environment['LOCALAPPDATA'] ??
+    final base =
+        Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['APPDATA'] ??
         Directory.systemTemp.path;
     final dir = Directory(p.join(base, 'videojoin', 'logs'));
@@ -26,7 +27,8 @@ class JobLog {
   static JobLog create() {
     final now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
-    final name = '${now.year}${two(now.month)}${two(now.day)}'
+    final name =
+        '${now.year}${two(now.month)}${two(now.day)}'
         '_${two(now.hour)}${two(now.minute)}${two(now.second)}.log';
     final f = File(p.join(logDirectory().path, name));
     final log = JobLog(f);
@@ -94,12 +96,15 @@ class JobLog {
   static void prune({int keep = 30}) {
     try {
       final dir = logDirectory();
-      final files = dir
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.log'))
-          .toList()
-        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      final files =
+          dir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.log'))
+              .toList()
+            ..sort(
+              (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+            );
       for (final f in files.skip(keep)) {
         try {
           f.deleteSync();

@@ -32,17 +32,14 @@ class Shortcuts {
   static Future<bool> _exists(String pathExpr) async {
     if (!Platform.isWindows) return false;
     try {
-      final r = await runCaptured(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-WindowStyle', 'Hidden',
-          '-Command',
-          'if (Test-Path $pathExpr) { "yes" } else { "no" }',
-        ],
-        timeout: const Duration(seconds: 20),
-      );
+      final r = await runCaptured('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-WindowStyle',
+        'Hidden',
+        '-Command',
+        'if (Test-Path $pathExpr) { "yes" } else { "no" }',
+      ], timeout: const Duration(seconds: 20));
       return r.stdout.trim().toLowerCase().contains('yes');
     } on Object {
       return false;
@@ -60,7 +57,8 @@ class Shortcuts {
 
       final script = [
         r'$ws = New-Object -ComObject WScript.Shell;',
-        r'$l = $ws.CreateShortcut(' '$pathExpr);',
+        r'$l = $ws.CreateShortcut('
+            '$pathExpr);',
         '\$l.TargetPath = ${q(exe)};',
         '\$l.WorkingDirectory = ${q(dir)};',
         '\$l.IconLocation = ${q('$exe,0')};',
@@ -68,18 +66,16 @@ class Shortcuts {
         r'$l.Save()',
       ].join(' ');
 
-      final r = await runCaptured(
-        'powershell',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-WindowStyle', 'Hidden',
-          '-ExecutionPolicy', 'Bypass',
-          '-Command',
-          script,
-        ],
-        timeout: const Duration(seconds: 25),
-      );
+      final r = await runCaptured('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-WindowStyle',
+        'Hidden',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        script,
+      ], timeout: const Duration(seconds: 25));
       if (!r.ok) return false;
       return await _exists(pathExpr);
     } on Object {

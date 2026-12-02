@@ -3,24 +3,26 @@
 ///    조각 안의 페이드로 처리하므로 전체 길이가 줄지 않는다.
 ///  - 겹치기(overlap): 끝과 시작을 겹쳐 ffmpeg xfade 로 섞는다. 겹친 만큼 전체 길이가 짧아진다.
 enum TransitionStyle {
-  dipBlack('검은 화면 거치기', '앞 장면이 검게 어두워졌다가 다음 장면이 밝아지며 나타납니다.',
-      dipColor: 'black'),
-  dipWhite('흰 화면 거치기', '앞 장면이 하얗게 바래졌다가 다음 장면이 나타납니다.',
-      dipColor: 'white'),
-  dissolve('겹쳐 넘기기 (디졸브)',
-      '앞 장면이 서서히 사라지면서 다음 장면이 겹쳐 나타납니다. 프리미어의 \'교차 디졸브\'와 같습니다.',
-      xfade: 'fade'),
-  push('밀어내기', '다음 장면이 오른쪽에서 들어오며 앞 장면을 왼쪽으로 밀어냅니다.',
-      xfade: 'slideleft'),
-  wipe('부드럽게 닦아내기', '경계가 부드러운 선이 화면을 가로지르며 다음 장면으로 바뀝니다.',
-      xfade: 'smoothleft'),
-  zoom('다가가며 넘기기', '앞 장면이 앞으로 다가오듯 커지면서 다음 장면으로 바뀝니다.',
-      xfade: 'zoomin'),
-  blur('흐려지며 넘기기', '앞 장면이 옆으로 번지듯 흐려지고, 다음 장면이 또렷해지며 나타납니다.',
-      xfade: 'hblur'),
-  grays('흑백으로 바래며 넘기기',
-      '앞 장면의 색이 빠져 흑백이 됐다가 다음 장면의 색이 살아납니다. 지난 일을 떠올리는 느낌.',
-      xfade: 'fadegrays');
+  dipBlack(
+    '검은 화면 거치기',
+    '앞 장면이 검게 어두워졌다가 다음 장면이 밝아지며 나타납니다.',
+    dipColor: 'black',
+  ),
+  dipWhite('흰 화면 거치기', '앞 장면이 하얗게 바래졌다가 다음 장면이 나타납니다.', dipColor: 'white'),
+  dissolve(
+    '겹쳐 넘기기 (디졸브)',
+    '앞 장면이 서서히 사라지면서 다음 장면이 겹쳐 나타납니다. 프리미어의 \'교차 디졸브\'와 같습니다.',
+    xfade: 'fade',
+  ),
+  push('밀어내기', '다음 장면이 오른쪽에서 들어오며 앞 장면을 왼쪽으로 밀어냅니다.', xfade: 'slideleft'),
+  wipe('부드럽게 닦아내기', '경계가 부드러운 선이 화면을 가로지르며 다음 장면으로 바뀝니다.', xfade: 'smoothleft'),
+  zoom('다가가며 넘기기', '앞 장면이 앞으로 다가오듯 커지면서 다음 장면으로 바뀝니다.', xfade: 'zoomin'),
+  blur('흐려지며 넘기기', '앞 장면이 옆으로 번지듯 흐려지고, 다음 장면이 또렷해지며 나타납니다.', xfade: 'hblur'),
+  grays(
+    '흑백으로 바래며 넘기기',
+    '앞 장면의 색이 빠져 흑백이 됐다가 다음 장면의 색이 살아납니다. 지난 일을 떠올리는 느낌.',
+    xfade: 'fadegrays',
+  );
 
   final String label;
   final String description;
@@ -31,8 +33,12 @@ enum TransitionStyle {
   /// 겹치기 방식이면 ffmpeg xfade 의 transition 이름.
   final String? xfade;
 
-  const TransitionStyle(this.label, this.description,
-      {this.dipColor, this.xfade});
+  const TransitionStyle(
+    this.label,
+    this.description, {
+    this.dipColor,
+    this.xfade,
+  });
 
   bool get isOverlap => xfade != null;
 
@@ -40,10 +46,9 @@ enum TransitionStyle {
   String get ffmpegName => dipColor ?? 'black';
 
   /// 맨 처음·끝 서서히에 쓰는 거치기 방식. 흰 화면만 흰색, 나머지는 검은색.
-  TransitionStyle get endsDip =>
-      this == TransitionStyle.dipWhite
-          ? TransitionStyle.dipWhite
-          : TransitionStyle.dipBlack;
+  TransitionStyle get endsDip => this == TransitionStyle.dipWhite
+      ? TransitionStyle.dipWhite
+      : TransitionStyle.dipBlack;
 }
 
 /// 넘길 때 걸리는 시간.

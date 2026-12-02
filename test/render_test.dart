@@ -3,8 +3,9 @@
 // 흰 화면(렌더링 실패)은 로그도 안 남고 원인을 찾기 어렵다.
 // 레이아웃을 건드릴 때마다 이 테스트를 돌려서 잡는다.
 //
-// `testWidgets` 는 가상 시간이라 실제 프로세스를 `await` 하면 멈추므로
-// ffmpeg 을 띄우는 AppState.init() 은 부르지 않는다.
+// 주의: `testWidgets` 는 가상 시간에서 돌기 때문에 실제 프로세스 실행을
+// 그냥 `await` 하면 영원히 멈춘다. AppState.init() 은 ffmpeg 을 띄우므로
+// 여기서는 부르지 않는다. 엔진 쪽 검증은 queue_test.dart 가 맡는다.
 //
 //   flutter test test/render_test.dart
 
@@ -38,7 +39,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    // 초기화 전 화면이 그려지는지만 본다.
+    // init() 은 부르지 않는다(위 주석 참고). 초기화 전 화면이 그려지는지만 본다.
     final state = AppState();
     await tester.pumpWidget(VideoJoinApp(state: state));
     await tester.pump();

@@ -1,10 +1,12 @@
 import 'ffmpeg_tools.dart';
 import 'planner.dart';
 
-/// 실제로 쓸 수 있는 하드웨어 인코더.
+/// 이 컴퓨터에서 실제로 쓸 수 있는 하드웨어 인코더.
 ///
-/// `ffmpeg -encoders` 에는 드라이버가 없어도 h264_nvenc 가 뜬다.
-/// 그래서 1프레임짜리 더미 인코딩을 돌려 성공한 것만 쓴다.
+/// `ffmpeg -encoders` 목록에 이름이 있다고 해서 쓸 수 있는 게 아니다.
+/// NVIDIA 드라이버가 없어도 h264_nvenc 는 목록에 뜬다. 그래서 1프레임짜리
+/// 더미 인코딩을 실제로 돌려보고 성공한 것만 쓸 수 있다고 판단한다.
+/// 0.5초면 끝나고, 이걸 안 하면 사용자가 "만들기"를 누른 뒤에야 실패한다.
 class EncoderSupport {
   final bool h264Nvenc;
   final bool hevcNvenc;
@@ -24,6 +26,7 @@ class EncoderSupport {
 
   bool get anyGpu => h264Nvenc || h264Qsv || h264Amf;
 
+  /// 사람에게 보여줄 가속 장치 이름.
   String get gpuLabel {
     if (h264Nvenc) return 'NVIDIA';
     if (h264Qsv) return 'Intel';
@@ -31,6 +34,7 @@ class EncoderSupport {
     return '';
   }
 
+  /// 주어진 코덱에 대해 쓸 인코더 이름.
   /// GPU 를 못 쓰거나 꺼져 있으면 CPU 인코더로 떨어진다.
   String encoderFor(CodecChoice codec, {required bool preferGpu}) {
     if (preferGpu) {
@@ -51,14 +55,17 @@ class EncoderSupport {
 
   static EncoderSupport? _cached;
 
-  static Future<EncoderSupport> detect(FFTools tools, {bool force = false}) async {
+  static Future<EncoderSupport> detect(
+    FFTools tools, {
+    bool force = false,
+  }) async {
     if (_cached != null && !force) return _cached!;
 
-    final list = await runCaptured(
-      tools.ffmpegPath,
-      ['-hide_banner', '-encoders'],
-      timeout: const Duration(seconds: 20),
-    );
+    // 먼저 빌드에 포함돼 있는지 확인. 없는 인코더는 테스트할 필요도 없다.
+    final list = await runCaptured(tools.ffmpegPath, [
+      '-hide_banner',
+      '-encoders',
+    ], timeout: const Duration(seconds: 20));
     final available = list.stdout;
 
     Future<bool> check(String name) async {
@@ -66,7 +73,8 @@ class EncoderSupport {
       return _testEncode(tools, name);
     }
 
-    // 우선순위가 정해져 있고 실패하는 테스트는 몇 초 걸리므로, 앞선 쪽이 되면 나머지는 건너뛴다.
+    // NVENC 이 되면 QSV/AMF 는 굳이 테스트하지 않는다. 우선순위가 이미 정해져 있고
+    // 실패하는 테스트는 몇 초씩 걸리기도 한다.
     final nv = await check('h264_nvenc');
     final qsv = nv ? false : await check('h264_qsv');
     final amf = (nv || qsv) ? false : await check('h264_amf');
@@ -87,20 +95,21 @@ class EncoderSupport {
   }
 
   static Future<bool> _testEncode(FFTools tools, String encoder) async {
-    final res = await runCaptured(
-      tools.ffmpegPath,
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-f', 'lavfi',
-        '-i', 'color=c=black:s=320x240:r=30:d=0.1',
-        '-c:v', encoder,
-        '-frames:v', '1',
-        '-f', 'null',
-        '-',
-      ],
-      timeout: const Duration(seconds: 25),
-    );
+    final res = await runCaptured(tools.ffmpegPath, [
+      '-hide_banner',
+      '-nostdin',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=black:s=320x240:r=30:d=0.1',
+      '-c:v',
+      encoder,
+      '-frames:v',
+      '1',
+      '-f',
+      'null',
+      '-',
+    ], timeout: const Duration(seconds: 25));
     return res.ok;
   }
 }

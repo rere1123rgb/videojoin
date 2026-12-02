@@ -6,8 +6,9 @@ import 'models.dart';
 import 'planner.dart';
 import 'rational.dart';
 
-/// 파일에 적어 둔 작업 하나. 스펙은 저장하지 않는다 — 되살릴 때 다시 읽어야
-/// 그 사이 파일이 옮겨지거나 바뀐 것을 알 수 있다.
+/// 파일에 적어 둔 작업 하나. 영상 경로와 회전, 그리고 결과 설정만 담는다.
+/// 영상 정보(스펙)는 저장하지 않는다 — 되살릴 때 다시 읽어야 그 사이
+/// 파일이 옮겨졌거나 바뀐 것을 알아챌 수 있다.
 class StoredJob {
   final List<({String path, int rotation, ClipEdit edit})> clips;
   final OutputSettings settings;
@@ -15,13 +16,16 @@ class StoredJob {
   StoredJob({required this.clips, required this.settings});
 }
 
-/// 아직 끝내지 못한 대기열을 파일로 남겨, 재시작 시 이어서 할 수 있게 한다.
-/// 대기열이 바뀔 때마다 통째로 다시 적는다.
+/// 아직 끝내지 못한 대기열을 파일로 남겨 둔다.
 ///
-/// 만들던 조각은 출력 폴더의 `.videojoin_temp` 에 완료 표시와 함께 남아 있으므로
-/// 되살린 작업은 끊긴 조각부터 이어진다.
+/// 밤새 여러 묶음을 걸어 두는 식으로 쓰는데, 정전이 나거나 프로그램이
+/// 꺼지면 무엇을 걸어 뒀는지까지 사라졌다. 다시 켰을 때 "이어서 할까요?"
+/// 라고 물어볼 수 있게, 대기열이 바뀔 때마다 통째로 다시 적는다.
 ///
-/// 한글 경로가 들어가므로 **BOM 없는 UTF-8 바이트로 직접 읽고 쓴다.**
+/// 만들던 조각은 출력 폴더의 `.videojoin_temp` 에 완료 표시와 함께 남아
+/// 있으므로, 되살린 작업은 처음부터가 아니라 끊긴 조각부터 이어진다.
+///
+/// **BOM 없는 UTF-8 바이트로 직접 읽고 쓴다.** 한글 경로가 그대로 들어간다.
 class QueueStore {
   static const int _version = 1;
 
@@ -29,19 +33,22 @@ class QueueStore {
 
   QueueStore(this.path);
 
-  /// 설정 파일(shared_preferences)과 같은 폴더.
+  /// 실제 앱이 쓰는 위치. 설정 파일(shared_preferences)과 같은 폴더다.
   static String? defaultPath() {
     final appData = Platform.environment['APPDATA'];
     if (appData == null || appData.isEmpty) return null;
     return '$appData\\com.example\\videojoin\\pending_queue.json';
   }
 
-  /// 대기 중·만드는 중인 작업만 적는다. 실패했거나 멈춘 작업은 되살리지 않는다.
+  /// 아직 끝나지 않은 작업(대기 중·만드는 중)만 적는다.
+  /// 실패했거나 사용자가 멈춘 작업은 되살릴 대상이 아니다.
   void save(List<QueuedJob> queue) {
     final pending = queue
-        .where((j) =>
-            j.status == QueuedStatus.waiting ||
-            j.status == QueuedStatus.running)
+        .where(
+          (j) =>
+              j.status == QueuedStatus.waiting ||
+              j.status == QueuedStatus.running,
+        )
         .toList();
     try {
       final file = File(path);
@@ -68,12 +75,13 @@ class QueueStore {
         ],
       };
       file.parent.createSync(recursive: true);
-      // 임시 파일에 다 쓴 뒤 바꿔치기해 반쯤 쓰인 파일이 남지 않게 한다.
+      // 임시 파일에 다 쓴 뒤 바꿔치기한다. 쓰는 도중 전원이 나가도
+      // 반쯤 쓰인 파일이 남지 않는다.
       final tmp = File('$path.tmp');
       tmp.writeAsBytesSync(utf8.encode(jsonEncode(data)), flush: true);
       tmp.renameSync(path);
     } on Object {
-      // 저장 실패가 작업을 막으면 안 된다.
+      // 저장에 실패해도 지금 하던 작업은 계속돼야 한다.
     }
   }
 
@@ -98,7 +106,8 @@ class QueueStore {
           ));
         }
         final s = _settingsFromJson(
-            (m['settings'] as Map?)?.cast<String, dynamic>());
+          (m['settings'] as Map?)?.cast<String, dynamic>(),
+        );
         if (clips.isEmpty || s == null) continue;
         result.add(StoredJob(clips: clips, settings: s));
       }
@@ -119,26 +128,26 @@ class QueueStore {
   }
 
   static Map<String, dynamic> _settingsToJson(OutputSettings s) => {
-        'lossless': s.lossless,
-        'width': s.width,
-        'height': s.height,
-        // 29.97 은 30000/1001 이므로 소수로 적으면 값이 달라진다.
-        'fpsNum': s.frameRate.num,
-        'fpsDen': s.frameRate.den,
-        'videoBitrate': s.videoBitrate,
-        'audioBitrate': s.audioBitrate,
-        'codec': s.codec.name,
-        'fitMode': s.fitMode.name,
-        'useGpu': s.useGpu,
-        'smooth': s.smoothTransitions,
-        'transStyle': s.transitionStyle.name,
-        'transLen': s.transitionLength.name,
-        'fadeEnds': s.fadeEnds,
-        'outputDir': s.outputDir,
-        'outputName': s.outputName,
-      };
+    'lossless': s.lossless,
+    'width': s.width,
+    'height': s.height,
+    // 29.97 은 30000/1001 이다. 소수로 적으면 되읽을 때 값이 달라진다.
+    'fpsNum': s.frameRate.num,
+    'fpsDen': s.frameRate.den,
+    'videoBitrate': s.videoBitrate,
+    'audioBitrate': s.audioBitrate,
+    'codec': s.codec.name,
+    'fitMode': s.fitMode.name,
+    'useGpu': s.useGpu,
+    'smooth': s.smoothTransitions,
+    'transStyle': s.transitionStyle.name,
+    'transLen': s.transitionLength.name,
+    'fadeEnds': s.fadeEnds,
+    'outputDir': s.outputDir,
+    'outputName': s.outputName,
+  };
 
-  /// 옛 저장본의 `transColor`(black/white)를 거치기 방식으로 옮긴다.
+  /// 예전 저장본은 `transColor`(black/white)만 있다 → 거치기 방식으로 옮긴다.
   static TransitionStyle _styleFromJson(Map<String, dynamic> m) {
     for (final st in TransitionStyle.values) {
       if (st.name == m['transStyle']) return st;
@@ -167,16 +176,21 @@ class QueueStore {
       frameRate: Rational(n, d),
       videoBitrate: vb,
       audioBitrate: (m['audioBitrate'] as num?)?.toInt() ?? 192000,
-      codec: CodecChoice.values.firstWhere((c) => c.name == m['codec'],
-          orElse: () => CodecChoice.h264),
-      fitMode: FitMode.values.firstWhere((f) => f.name == m['fitMode'],
-          orElse: () => FitMode.pad),
+      codec: CodecChoice.values.firstWhere(
+        (c) => c.name == m['codec'],
+        orElse: () => CodecChoice.h264,
+      ),
+      fitMode: FitMode.values.firstWhere(
+        (f) => f.name == m['fitMode'],
+        orElse: () => FitMode.pad,
+      ),
       useGpu: m['useGpu'] != false,
       smoothTransitions: m['smooth'] == true,
       transitionStyle: _styleFromJson(m),
       transitionLength: TransitionLength.values.firstWhere(
-          (c) => c.name == m['transLen'],
-          orElse: () => TransitionLength.normal),
+        (c) => c.name == m['transLen'],
+        orElse: () => TransitionLength.normal,
+      ),
       fadeEnds: m['fadeEnds'] == true,
       outputDir: dir,
       outputName: name,

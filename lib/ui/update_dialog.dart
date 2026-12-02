@@ -1,0 +1,372 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../engine/updater.dart';
+import '../state/app_state.dart';
+import 'theme.dart';
+
+/// 업데이트 팝업. 켤 때 새 판이 있으면 뜨고, 버전 옆 [업데이트] 버튼으로도 뜬다.
+/// [auto] 면 묻지 않고 곧바로 받기를 시작한다(자동 업데이트).
+Future<void> showUpdateDialog(
+  BuildContext context,
+  AppState state, {
+  bool auto = false,
+}) {
+  final scale = Dim.of(context).scale;
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => UiScale(
+      factor: scale,
+      child: _UpdateDialog(state: state, auto: auto),
+    ),
+  );
+}
+
+class _UpdateDialog extends StatefulWidget {
+  final AppState state;
+  final bool auto;
+  const _UpdateDialog({required this.state, required this.auto});
+
+  @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  String? _error;
+  bool _installing = false;
+
+  AppState get s => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.auto) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _install());
+    }
+  }
+
+  Future<void> _install() async {
+    if (_installing) return;
+    setState(() {
+      _installing = true;
+      _error = null;
+    });
+    final err = await s.downloadAndLaunchUpdate();
+    if (!mounted) return;
+    if (err == null) {
+      // 도우미가 이 프로그램이 닫히길 기다린다. 바로 닫는다.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      exit(0);
+    }
+    setState(() {
+      _installing = false;
+      _error = err.isEmpty ? null : err;
+    });
+  }
+
+  Future<void> _recheck() async {
+    setState(() => _error = null);
+    await s.checkForUpdate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return ListenableBuilder(
+      listenable: s,
+      builder: (context, _) {
+        final m = s.updateManifest;
+        final available = s.updateAvailable && m != null;
+        final progress = s.updateProgress;
+
+        final String title;
+        final String body;
+        if (s.updateChecking) {
+          title = '새 판을 확인하는 중입니다';
+          body = '';
+        } else if (available) {
+          title = widget.auto ? '새 판으로 업데이트합니다' : '새 판이 있습니다';
+          body = '${m.date}  ·  ${m.note}';
+        } else if (s.updateCheck == UpdateCheck.failed) {
+          title = '새 판을 확인하지 못했습니다';
+          body = '인터넷 연결을 확인한 뒤 [다시 확인]을 눌러 주세요.';
+        } else if (s.updateCheck == UpdateCheck.disabled) {
+          title = '업데이트를 확인할 수 없는 판입니다';
+          body = '';
+        } else {
+          title = '지금이 최신판입니다';
+          body = '';
+        }
+
+        final busy = progress != null || _installing;
+
+        return AlertDialog(
+          scrollable: true,
+          title: Row(
+            children: [
+              Icon(
+                available ? Icons.system_update : Icons.verified_outlined,
+                color: available ? AppColors.warning : AppColors.primary,
+                size: d.px(30),
+              ),
+              SizedBox(width: d.px(10)),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: d.px(22),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: d.px(520),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (body.isNotEmpty)
+                  Text(body, style: TextStyle(fontSize: d.px(17))),
+                if (s.updateChecking) ...[
+                  SizedBox(height: d.px(8)),
+                  LinearProgressIndicator(minHeight: d.px(6)),
+                ],
+                if (progress != null) ...[
+                  SizedBox(height: d.px(14)),
+                  LinearProgressIndicator(value: progress, minHeight: d.px(10)),
+                  SizedBox(height: d.px(6)),
+                  Text(
+                    '새 판을 받는 중… ${(progress * 100).toStringAsFixed(0)}%',
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.textSub,
+                    ),
+                  ),
+                ] else if (_installing) ...[
+                  SizedBox(height: d.px(14)),
+                  Text(
+                    '프로그램을 닫고 새 판으로 바꾼 뒤 다시 켭니다.',
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.textSub,
+                    ),
+                  ),
+                ],
+                if (available && !busy) ...[
+                  SizedBox(height: d.px(8)),
+                  Text(
+                    '[지금 업데이트]를 누르면 프로그램을 닫고 새 판으로 바꾼 뒤 '
+                    '다시 켭니다. 확인 창이 뜨면 [예]를 눌러 주세요.',
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.textSub,
+                    ),
+                  ),
+                ],
+                if (available && s.queueActive && !busy) ...[
+                  SizedBox(height: d.px(10)),
+                  Text(
+                    '지금 영상을 만드는 중입니다. 다 만든 뒤에 업데이트할 수 있습니다.',
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (_error != null) ...[
+                  SizedBox(height: d.px(10)),
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      fontSize: d.px(15),
+                      color: AppColors.danger,
+                    ),
+                  ),
+                ],
+                SizedBox(height: d.px(16)),
+                const Divider(height: 1),
+                SizedBox(height: d.px(6)),
+                _Check(
+                  label: '켤 때 업데이트 알림 띄우지 않기',
+                  // 자동이 켜져 있으면 묻지 않으므로 이 체크는 쓰이지 않는다.
+                  // 값은 그대로 두고 흐리게만 한다(자동을 끄면 원래대로).
+                  note: s.updateAuto
+                      ? '자동 업데이트가 켜져 있어 쓰이지 않습니다'
+                      : '버전 옆 [업데이트] 버튼으로 직접 할 수 있습니다',
+                  value: s.updateNoPopup,
+                  onChanged: busy || s.updateAuto
+                      ? null
+                      : (v) => s.setUpdateNoPopup(v),
+                ),
+                _Check(
+                  label: '자동으로 업데이트하기',
+                  note: '새 판이 있으면 묻지 않고 켤 때 바로 업데이트합니다',
+                  value: s.updateAuto,
+                  onChanged: busy ? null : (v) => s.setUpdateAuto(v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (progress != null)
+              TextButton(
+                onPressed: s.cancelUpdateDownload,
+                child: Text('그만 받기', style: TextStyle(fontSize: d.px(17))),
+              )
+            else ...[
+              if (!available &&
+                  s.updateCheck != UpdateCheck.disabled &&
+                  !s.updateChecking)
+                TextButton(
+                  onPressed: _recheck,
+                  child: Text('다시 확인', style: TextStyle(fontSize: d.px(17))),
+                ),
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(context),
+                child: Text(
+                  available ? '다음에' : '닫기',
+                  style: TextStyle(fontSize: d.px(17)),
+                ),
+              ),
+              if (available)
+                FilledButton(
+                  onPressed: busy || s.queueActive ? null : _install,
+                  child: Text(
+                    '지금 업데이트',
+                    style: TextStyle(
+                      fontSize: d.px(17),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Check extends StatelessWidget {
+  final String label;
+  final String note;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  const _Check({
+    required this.label,
+    required this.note,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return InkWell(
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      borderRadius: BorderRadius.circular(d.px(8)),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: d.px(4)),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IgnorePointer(
+              child: Checkbox(
+                value: value,
+                onChanged: onChanged == null ? null : (_) {},
+              ),
+            ),
+            SizedBox(width: d.px(4)),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: d.px(10)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: TextStyle(fontSize: d.px(17))),
+                    Text(
+                      note,
+                      style: TextStyle(
+                        fontSize: d.px(14),
+                        color: AppColors.textSub,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 버전 옆 [업데이트] 버튼. 새 판이 있으면 노란색, 없으면 회색 — 회색도 눌린다.
+/// 누르면 한 번 더 확인한 뒤 팝업을 띄운다(바로 설치하지 않는다).
+class UpdateButton extends StatelessWidget {
+  final AppState state;
+  const UpdateButton({super.key, required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    if (!state.updateEnabled) return const SizedBox.shrink();
+    final on = state.updateAvailable;
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final on2 = state.updateAvailable;
+        return Tooltip(
+          message: on2 ? '새 판이 있습니다' : '새 판 확인',
+          child: Material(
+            color: on2 ? const Color(0xFFFFD54F) : const Color(0xFFE3E7EC),
+            borderRadius: BorderRadius.circular(d.px(6)),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(d.px(6)),
+              onTap: () async {
+                // 켜 둔 동안 나온 새 판도 찾을 수 있게 누를 때 한 번 더 확인한다.
+                unawaited(state.checkForUpdate());
+                await showUpdateDialog(context, state);
+              },
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: d.px(8),
+                  vertical: d.px(3),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      on || on2 ? Icons.system_update : Icons.update,
+                      size: d.px(14),
+                      color: on2 ? const Color(0xFF5D4300) : AppColors.textSub,
+                    ),
+                    SizedBox(width: d.px(4)),
+                    Text(
+                      on2 ? '업데이트 있음' : '업데이트',
+                      style: TextStyle(
+                        fontSize: d.px(12),
+                        fontWeight: on2 ? FontWeight.w700 : FontWeight.w400,
+                        color: on2
+                            ? const Color(0xFF5D4300)
+                            : AppColors.textSub,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

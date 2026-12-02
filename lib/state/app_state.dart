@@ -22,6 +22,7 @@ import '../engine/queue_store.dart';
 import '../engine/rational.dart';
 import '../engine/shortcuts.dart';
 import '../engine/thumbnailer.dart';
+import '../engine/updater.dart';
 
 part 'app_state_init.dart';
 part 'app_state_clips.dart';
@@ -29,6 +30,7 @@ part 'app_state_plan.dart';
 part 'app_state_options.dart';
 part 'app_state_worker.dart';
 part 'app_state_queue_store.dart';
+part 'app_state_update.dart';
 
 /// 화면 단계.
 ///
@@ -183,8 +185,41 @@ class AppState extends ChangeNotifier {
 
   double uiScaleBoost = 1.0;
 
-  SharedPreferences? _prefs;
+  /// 편집 창의 넘김 단위(초). [Ctrl+←→, ←→, Shift+←→] 와 ◀▶ 버튼 세 쌍.
+  /// 사용자가 바꿀 수 있고 다음에 켜도 남는다.
+  static const List<double> defaultSeekSteps = [0.1, 1.0, 600.0];
 
+  /// 편집 창만의 화면 배율(1.0 = 100%). 좁은 화면에서 버튼이 두 줄이 되면
+  /// 사용자가 줄인다. 0.5~2.0.
+  double editorZoom = 1.0;
+
+  /// 재생하면서 I·O 로 구간을 찍을 때 재생을 멈출지(기본: 계속 재생).
+  bool stopOnMark = false;
+
+  /// 편집 창 미리보기 높이(배율을 뺀 값). null 이면 자동.
+  double? editorPreviewH;
+  List<double> seekSteps = List.of(defaultSeekSteps);
+
+  // --- 업데이트 (app_state_update.dart) ---
+  Updater? updater;
+  UpdateCheck updateCheck = UpdateCheck.disabled;
+  UpdateManifest? updateManifest;
+  bool updateChecking = false;
+
+  /// 켤 때 새 판이 있어도 팝업을 띄우지 않는다(버튼만 노란색).
+  bool updateNoPopup = false;
+
+  /// 묻지 않고 바로 업데이트한다.
+  bool updateAuto = false;
+
+  /// 받는 중이면 0~1, 아니면 null.
+  double? updateProgress;
+  bool _updateCancel = false;
+
+  /// 이번 실행이 업데이트 뒤에 켜진 것인지('--updated' / '--update-failed').
+  String? updateLaunchNote;
+
+  SharedPreferences? _prefs;
 
   /// 바탕화면 바로가기를 만들지 물어봐야 하는 상태인지.
   /// UI 가 이 값을 보고 한 번만 팝업을 띄운다.
@@ -214,11 +249,11 @@ class AppState extends ChangeNotifier {
     final d = spec.durationSec;
     if (!spec.ok || d <= 0) return e.copyWith(keep: const []);
     final rs = normalizeRanges(e.keep, duration: d);
-    final whole = rs.length == 1 && rs.first.start <= 0.05 && rs.first.end >= d - 0.05;
+    final whole =
+        rs.length == 1 && rs.first.start <= 0.05 && rs.first.end >= d - 0.05;
     if (rs.isEmpty || whole) return e.copyWith(keep: const []);
     return e.copyWith(keep: rs);
   }
-
 
   /// H.264 는 가로·세로가 짝수여야 한다. 홀수가 들어오면 1 올려서 맞춘다.
   static int _even(int v) => v.isEven ? v : v + 1;

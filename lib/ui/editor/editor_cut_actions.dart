@@ -1,15 +1,27 @@
 import '../../engine/models.dart';
+import '../../engine/still_finder.dart';
+import '../../state/app_state.dart';
 import '../format.dart';
 import 'editor_controller.dart';
 
-/// 구간 고르기와 자르기 동작. `editor_controller.dart` 가 이 파일을 다시 내보낸다.
+/// 구간 고르기와 자르기 동작. 컨트롤러가 너무 길어져 따로 뒀다(같은 객체의
+/// 일부로 쓴다 — `editor_controller.dart` 가 이 파일을 다시 내보낸다).
 extension ClipEditorCutActions on ClipEditorController {
+  // --- 구간 고르기 ---
+
+  bool get _dragWasPlaying =>
+      ClipEditorController.dragWasPlaying[this] ?? false;
+  set _dragWasPlaying(bool v) => ClipEditorController.dragWasPlaying[this] = v;
+
   void clearSelection() {
     selA = selB = null;
     refresh();
   }
 
   void beginDrag(double t) {
+    // 끄는 동안은 잠깐 멈춘다. [구간을 고를 때 재생 멈추기] 가 꺼져 있으면
+    // 손을 뗄 때 고른 구간 처음부터 이어서 튼다.
+    _dragWasPlaying = playing;
     stop();
     dragStart = t;
     selA = t;
@@ -30,41 +42,54 @@ extension ClipEditorCutActions on ClipEditorController {
     dragStart = null;
     if (sel == null) selA = selB = null;
     refresh();
+    final s = sel;
+    if (_dragWasPlaying && !state.stopOnMark) {
+      playFrom(s?.lo ?? pos);
+    }
+    _dragWasPlaying = false;
   }
 
   /// 띠를 한 번 눌렀을 때. 뺀 구간을 누르면 그 구간이 통째로 골라져서
   /// 바로 [고른 구간 다시 넣기] 를 누를 수 있다. 그 밖에는 그 자리로 이동한다.
   void tapStrip(double t) {
-    stop();
     final p = pieces.pieces[pieces.indexAt(t)];
-    // 남는 곳을 누르면 자리만 옮기고 고르던 구간은 지우지 않는다.
-    // [여기를 구간 시작으로] 뒤에 띠를 눌러 끝 자리로 가는 순서가 자연스럽다.
     if (!p.keep) {
+      // 뺀 구간을 누르면 멈추고 그 구간을 통째로 고른다. 재생 중이어도 다음
+      // 남은 구간으로 건너뛰어 엉뚱한 곳이 나오지 않게 멈춘다.
+      stop();
       selA = p.start;
       selB = p.end;
+      pos = t.clamp(0.0, dur <= 0.05 ? 0.0 : dur - 0.05);
+      refresh();
+      requestFrame(immediate: true);
+      return;
     }
-    pos = t.clamp(0.0, dur <= 0.05 ? 0.0 : dur - 0.05);
-    refresh();
-    requestFrame(immediate: true);
+    // 남는 곳을 누르면 자리만 옮긴다(재생 중이면 거기서 이어서 튼다). 고르던
+    // 구간은 지우지 않는다 — [여기를 구간 시작으로]를 누른 뒤 띠를 눌러 끝 자리로
+    // 가는 게 자연스러운 순서다.
+    seek(t, immediate: true);
   }
 
   /// 지금 자리를 고를 구간의 시작으로. 긴 영상에서는 끌기보다 정확하다
-  /// (0.1초 단위로 맞춘 뒤 누름). I 키.
+  /// (0.1초 단위로 맞춘 뒤 누름). 프리미어의 I 키와 같다.
+  void setStopOnMark(bool v) {
+    state.setStopOnMark(v);
+    refresh();
+  }
+
   void markIn() {
-    stop();
+    // 기본은 재생을 멈추지 않는다(프리미어처럼 보면서 I·O 를 찍는다).
+    // 사용자가 [구간을 고를 때 재생 멈추기]를 켰으면 멈춘다.
+    if (state.stopOnMark) stop();
     selA = pos;
     final b = selB;
     if (b != null && b <= pos) selB = null;
     refresh();
-    showHint(
-      '구간 시작 ${formatClock(pos, precise: true)}. '
-      '끝낼 곳으로 옮긴 뒤 [여기를 구간 끝으로].',
-    );
   }
 
   /// 지금 자리를 고를 구간의 끝으로(O 키).
   void markOut() {
-    stop();
+    if (state.stopOnMark) stop();
     final a = selA;
     if (a == null) {
       showHint('먼저 [여기를 구간 시작으로]를 누르세요.');
@@ -82,11 +107,6 @@ extension ClipEditorCutActions on ClipEditorController {
       selB = pos;
     }
     refresh();
-    final s = sel;
-    if (s != null) {
-      showHint('${formatClock(s.lo, precise: true)} ~ ${formatClock(s.hi, precise: true)} 을 '
-          '골랐습니다. [고른 구간 빼기] 또는 [고른 구간만 쓰기].');
-    }
   }
 
   /// 고른 구간을 빼거나([keep] false) 다시 넣는다.
@@ -139,6 +159,125 @@ extension ClipEditorCutActions on ClipEditorController {
     showHint(
       '${formatClock(s.lo)} ~ ${formatClock(s.hi)} 만 남겼습니다. '
       '잘못했으면 [되돌리기].',
+    );
+  }
+
+  // --- 멈춘 장면 찾기 ---
+
+  /// 찾은 멈춘 장면(지금 고른 길이 기준). 아직 안 찾았으면 빈 목록.
+  List<StillSpan> get stillSpans {
+    final s = stillSamples;
+    if (s == null) return const [];
+    return StillFinder.spansFrom(s, minSec: stillMinSec, duration: dur);
+  }
+
+  /// 이미 다 뺀 구간인가.
+  bool stillRemoved(StillSpan s) {
+    for (final p in pieces.pieces) {
+      final lo = p.start > s.start ? p.start : s.start;
+      final hi = p.end < s.end ? p.end : s.end;
+      if (p.keep && hi - lo > 0.3) return false;
+    }
+    return true;
+  }
+
+  /// [again] 이면 지난번 결과를 버리고 다시 잰다(편집한 뒤 다시 보고 싶을 때).
+  Future<void> findStills({bool again = false}) async {
+    if (stillSearching || dur <= 0) return;
+    stillUnchecked.clear();
+    if (again) ClipEditorController.stillCache.remove(stillKey);
+    final cached = ClipEditorController.stillCache[stillKey];
+    if (cached != null) {
+      stillSamples = cached;
+      refresh();
+      return;
+    }
+    stillSearching = true;
+    stillProgress = 0;
+    refresh();
+    final samples = await StillFinder(grabber.tools).measure(
+      spec,
+      onProgress: (v) {
+        stillProgress = v;
+        refresh();
+      },
+      cancelled: () => disposed,
+    );
+    if (disposed) return;
+    stillSearching = false;
+    stillSamples = samples;
+    ClipEditorController.stillCache[stillKey] = samples;
+    refresh();
+  }
+
+  /// 목록을 닫고 처음 모습(버튼)으로. 고른 구간·체크도 푼다. 이미 뺀 것은 그대로.
+  /// 잰 값은 캐시에 남아 다시 찾으면 바로 나온다.
+  void closeStills() {
+    stillSamples = null;
+    stillUnchecked.clear();
+    selA = selB = null;
+    refresh();
+  }
+
+  void setStillMinSec(double v) {
+    if (v < 1) return;
+    stillMinSec = v;
+    refresh();
+  }
+
+  bool stillChecked(StillSpan s) => !stillUnchecked.contains(s.start);
+
+  void toggleStill(StillSpan s) {
+    if (!stillUnchecked.remove(s.start)) stillUnchecked.add(s.start);
+    refresh();
+  }
+
+  /// 체크된(아직 안 뺀) 구간.
+  List<StillSpan> get stillCheckedLeft => [
+    for (final s in stillSpans)
+      if (stillChecked(s) && !stillRemoved(s)) s,
+  ];
+
+  /// 그 구간 처음으로 가서 틀어 본다(확인용). 구간은 골라 둔다.
+  void previewStill(StillSpan s) {
+    selectStill(s);
+    playFrom(s.start);
+  }
+
+  /// 그 구간을 골라 두고 처음으로 옮긴다(재생해서 확인한 뒤 빼면 된다).
+  void selectStill(StillSpan s) {
+    stop();
+    selA = s.start;
+    selB = s.end;
+    pos = s.start;
+    refresh();
+    requestFrame(immediate: true);
+  }
+
+  void removeStill(StillSpan s) => removeStills([s]);
+
+  void removeStills(List<StillSpan> list) {
+    final todo = list.where((s) => !stillRemoved(s)).toList();
+    if (todo.isEmpty) return;
+    stop();
+    final next = pieces.copy();
+    for (final s in todo) {
+      next.setRange(s.start, s.end, false);
+    }
+    next.mergeSame();
+    if (!next.pieces.any((p) => p.keep)) {
+      showHint('전부 빼면 남는 것이 없습니다.');
+      return;
+    }
+    remember();
+    pieces = next;
+    selA = selB = null;
+    refresh();
+    showHint(
+      todo.length == 1
+          ? '${formatClock(todo.first.start)} ~ ${formatClock(todo.first.end)} '
+                '멈춘 장면을 뺐습니다. 잘못했으면 [되돌리기].'
+          : '멈춘 장면 ${todo.length}곳을 뺐습니다. 잘못했으면 [되돌리기].',
     );
   }
 

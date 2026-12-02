@@ -44,10 +44,14 @@ class SettingsPanel extends StatelessWidget {
         _buildModeChoice(context, plan),
         SizedBox(height: d.px(14)),
         SmoothTransitionCard(
-            state: state, losslessPossibleWithout: _losslessIfOff(plan)),
+          state: state,
+          losslessPossibleWithout: _losslessIfOff(plan),
+        ),
         SizedBox(height: d.px(10)),
         FadeEndsToggle(
-            state: state, losslessPossibleWithout: _losslessIfOffEnds(plan)),
+          state: state,
+          losslessPossibleWithout: _losslessIfOffEnds(plan),
+        ),
         if (!state.useLossless) ...[
           SizedBox(height: d.gapLg),
           _buildResolution(context, plan),
@@ -69,13 +73,11 @@ class SettingsPanel extends StatelessWidget {
       plan.losslessPossible ||
       (state.smoothTransitions &&
           !state.fadeEnds &&
-          plan.losslessBlockedReason ==
-              '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.');
+          plan.losslessBlockedReason == '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.');
 
   /// 처음·끝 서서히를 끄면 그대로 이어붙이기가 가능한가.
   bool _losslessIfOffEnds(JobPlan plan) =>
       plan.losslessPossible ||
       (state.fadeEnds &&
-          plan.losslessBlockedReason ==
-              '처음과 끝을 서서히 하려면 다시 만들어야 합니다.');
+          plan.losslessBlockedReason == '처음과 끝을 서서히 하려면 다시 만들어야 합니다.');
 }
