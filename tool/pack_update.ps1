@@ -42,7 +42,8 @@ $date = '{0}.{1}.{2}' -f "$version".Substring(0, 4), "$version".Substring(4, 2),
 $so = [IO.File]::ReadAllBytes((Join-Path $SourceDir 'data\app.so'))
 # 실행 파일 안의 글자는 UTF-8 이나 UTF-16 으로 들어 있다. 둘 다 본다.
 $soText = [Text.Encoding]::UTF8.GetString($so) + [Text.Encoding]::Unicode.GetString($so)
-$hasAuthor = $soText.Contains('만든 사람')
+# 서명 글자는 '만든 사람 : …' 꼴이다(화면 안내의 '만든 사람에게' 와 구분).
+$hasAuthor = $soText.Contains('만든 사람 :')
 if ($Edition -eq 'family' -and -not $hasAuthor) { throw '서명 판인데 서명이 없습니다(공개용 빌드를 가리키고 있음).' }
 if ($Edition -eq 'web' -and $hasAuthor) { throw '공개용인데 서명이 들어 있습니다.' }
 if ($Edition -eq 'web' -and $soText.Contains('C:/Users/')) { throw '공개용 실행 파일에 사용자 폴더 경로가 들어 있습니다(C:\vjpub 에서 빌드).' }
