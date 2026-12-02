@@ -116,7 +116,11 @@ class Updater {
     this.build = kBuildStamp,
     required this.workDir,
     required this.installDir,
+    this.stallTimeout = const Duration(seconds: 30),
   });
+
+  /// 받는 중 이만큼 아무것도 안 오면 끊긴 것으로 본다.
+  final Duration stallTimeout;
 
   static Updater forThisApp() {
     final local =
@@ -153,7 +157,10 @@ class Updater {
     if (!enabled) return const UpdateCheckResult(UpdateCheck.disabled);
     final client = _client();
     try {
-      final req = await client.getUrl(Uri.parse(url));
+      // 이름 찾기(DNS)·연결은 connectionTimeout 이 다 잡지 못할 수 있어 따로 끊는다.
+      final req = await client
+          .getUrl(Uri.parse(url))
+          .timeout(const Duration(seconds: 20));
       final res = await req.close().timeout(const Duration(seconds: 20));
       if (res.statusCode != 200) {
         await res.drain<void>();
@@ -206,9 +213,17 @@ class Updater {
     }
     final part = File('${dest.path}.part');
     final client = _client();
+    // [그만 받기] 를 누르면 데이터가 안 오는 중에도 바로 끊는다.
+    var stopped = false;
+    final watch = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      if (cancelled?.call() ?? false) {
+        stopped = true;
+        client.close(force: true);
+      }
+    });
     try {
-      final req = await client.getUrl(Uri.parse(pkg.url));
-      final res = await req.close();
+      final req = await client.getUrl(Uri.parse(pkg.url)).timeout(stallTimeout);
+      final res = await req.close().timeout(stallTimeout);
       if (res.statusCode != 200) {
         await res.drain<void>();
         throw UpdateException('받기 실패(${res.statusCode})');
@@ -216,7 +231,14 @@ class Updater {
       final sink = part.openWrite();
       var got = 0;
       try {
-        await for (final chunk in res) {
+        // 받다가 인터넷이 끊겨 데이터가 안 오면 기다리지 않고 실패로 끝낸다.
+        await for (final chunk in res.timeout(
+          stallTimeout,
+          onTimeout: (sink) {
+            sink.addError(UpdateException('인터넷 연결이 끊겼습니다'));
+            sink.close();
+          },
+        )) {
           if (cancelled?.call() ?? false) throw const UpdateCancelled();
           sink.add(chunk);
           got += chunk.length;
@@ -234,6 +256,7 @@ class Updater {
       part.renameSync(dest.path);
       return dest;
     } catch (_) {
+      watch.cancel();
       if (part.existsSync()) {
         try {
           part.deleteSync();
@@ -241,8 +264,10 @@ class Updater {
           // 다음에 덮어쓴다.
         }
       }
+      if (stopped) throw const UpdateCancelled();
       rethrow;
     } finally {
+      watch.cancel();
       client.close(force: true);
     }
   }

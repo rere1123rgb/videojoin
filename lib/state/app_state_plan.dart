@@ -34,6 +34,22 @@ extension AppStatePlan on AppState {
     await _prefs?.setBool('fadeEnds', v);
   }
 
+  /// 더 다듬기 체크. 하나라도 켜면 다시 만들기로 넘어간다.
+  Future<void> setPolish(Polish v) async {
+    polish = v;
+    _recomputePlan();
+    notifyListeners();
+    await _prefs?.setBool('polishLoudness', v.loudness);
+    await _prefs?.setBool('polishWind', v.wind);
+    await _prefs?.setBool('polishStabilize', v.stabilize);
+  }
+
+  Future<void> setPolishOpen(bool v) async {
+    polishOpen = v;
+    notifyListeners();
+    await _prefs?.setBool('polishOpen', v);
+  }
+
   // --- 계획 재계산 -----------------------------------------------------------
 
   void _recomputePlan({bool resetChoices = false}) {
@@ -48,6 +64,7 @@ extension AppStatePlan on AppState {
       clips,
       smoothTransitions: smoothTransitions,
       fadeEnds: fadeEnds,
+      polish: polish,
     );
     plan = newPlan;
 

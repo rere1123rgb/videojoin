@@ -2,7 +2,7 @@ part of 'app_state.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
-/// 업데이트 확인·받기·설치 시작. 정의는 UPDATE_SPEC.md.
+/// 업데이트 확인·받기·설치 시작. 서버 쪽 약속(버전 파일 형식)을 따른다.
 extension AppStateUpdate on AppState {
   Updater get _upd => updater ??= Updater.forThisApp();
 
@@ -42,6 +42,12 @@ extension AppStateUpdate on AppState {
   Future<void> setUpdateAuto(bool v) async {
     updateAuto = v;
     await _prefs?.setBool('updateAuto', v);
+    notifyListeners();
+  }
+
+  Future<void> setUpdateNoCheck(bool v) async {
+    updateNoCheck = v;
+    await _prefs?.setBool('updateNoCheck', v);
     notifyListeners();
   }
 

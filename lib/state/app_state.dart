@@ -21,6 +21,8 @@ import '../engine/prober.dart';
 import '../engine/queue_store.dart';
 import '../engine/rational.dart';
 import '../engine/shortcuts.dart';
+import '../engine/still_finder.dart';
+import '../engine/auto_trim.dart';
 import '../engine/thumbnailer.dart';
 import '../engine/updater.dart';
 
@@ -31,6 +33,7 @@ part 'app_state_options.dart';
 part 'app_state_worker.dart';
 part 'app_state_queue_store.dart';
 part 'app_state_update.dart';
+part 'app_state_autotrim.dart';
 
 /// 화면 단계.
 ///
@@ -81,6 +84,12 @@ class AppState extends ChangeNotifier {
 
   /// 결과물의 맨 처음과 맨 끝도 서서히 시작하고 끝낼지.
   bool fadeEnds = false;
+
+  /// 더 다듬기(소리 크기 맞추기·바람 소리·흔들림). 모두 기본 꺼짐, 고른 값은 기억한다.
+  Polish polish = Polish.none;
+
+  /// 메인 창의 [더 다듬기] 묶음을 펴 둘지. 기본은 편 상태, 접으면 기억한다.
+  bool polishOpen = true;
 
   // --- 직접 입력 (고급) ---
   //
@@ -178,6 +187,12 @@ class AppState extends ChangeNotifier {
     return total <= 0 ? 0 : (done / total).clamp(0.0, 1.0);
   }
 
+  /// 처음·끝 자동 다듬기를 하는 중인지(app_state_autotrim.dart).
+  bool autoTrimRunning = false;
+
+  /// 지난번 자동 다듬기로 바뀐 영상들의 원래 편집(영상 id → 편집).
+  Map<String, ClipEdit> _autoTrimUndo = const {};
+
   /// 파일을 읽어들이는 중인지.
   bool loading = false;
   int loadDone = 0;
@@ -211,6 +226,10 @@ class AppState extends ChangeNotifier {
 
   /// 묻지 않고 바로 업데이트한다.
   bool updateAuto = false;
+
+  /// 켤 때 새 판을 확인하지 않는다(인터넷이 안 되는 곳에서 쓰거나 접속 자체를
+  /// 원하지 않을 때). [업데이트] 버튼을 누르면 그때만 확인한다.
+  bool updateNoCheck = false;
 
   /// 받는 중이면 0~1, 아니면 null.
   double? updateProgress;

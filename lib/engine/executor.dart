@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -231,7 +232,8 @@ class Executor {
         log.line(
           '  손질: ${c.spec.fileName} '
           '[${c.ranges.map((r) => '${r.start.toStringAsFixed(2)}~${r.end.toStringAsFixed(2)}').join(', ')}] '
-          '소리 ${c.edit.volume.label}, 밝기 ${c.edit.brightness.label}',
+          '소리 ${c.edit.volume.label}, 밝기 ${c.edit.brightness.label}, '
+          '${speedLabel(c.edit.speed)}, 조각 ${c.pieces.length}개',
         );
       }
       if (settings.smoothTransitions) {
@@ -256,6 +258,11 @@ class Executor {
       // 자른 영상은 남긴 구간마다 조각 하나가 된다. 조각 단위로 완료 표시를
       // 남기므로 중간에 끊겨도 끊긴 조각부터 이어진다.
       final units = buildUnits(valid, settings);
+
+      // 더 다듬기 · 소리 크기 맞추기: 영상마다 소리 크기를 먼저 잰다.
+      final gainDb = settings.polish.loudness
+          ? await _measureLoudness(valid, jobDir, out)
+          : const <String, double>{};
       // 겹치기 전환이면 전환 조각이 끼므로 조각 길이를 합해 전체를 낸다.
       final totalDuration = units.fold<double>(0, (a, u) => a + u.duration);
       final segments = <String>[];
@@ -327,6 +334,52 @@ class Executor {
 
         emit(0, null, 0);
 
+        // 더 다듬기 · 흔들림 줄이기: 먼저 이 조각의 흔들림을 재 둔다(전환 조각은 두 입력 모두).
+        // 진행률에서는 조각 하나의 앞 35% 로 친다.
+        String? stabA, stabB;
+        const detectShare = 0.35;
+        final stab = settings.polish.stabilize && !settings.lossless;
+        if (stab) {
+          final j = unit.join;
+          final inputs = <({ClipItem c, TimeRange? r, Fx fx, String name})>[
+            (
+              c: clip,
+              r: j != null ? j.rangeA : (unit.trimmed ? unit.range : null),
+              fx: unit.fx,
+              name: '${u.toString().padLeft(3, '0')}a.trf',
+            ),
+            if (j != null)
+              (
+                c: j.clipB,
+                r: j.rangeB,
+                fx: j.fxB,
+                name: '${u.toString().padLeft(3, '0')}b.trf',
+              ),
+          ];
+          for (var k = 0; k < inputs.length; k++) {
+            final inp = inputs[k];
+            final ok = await _detectShake(
+              inp.c,
+              inp.r,
+              inp.fx,
+              settings,
+              jobDir,
+              inp.name,
+              (v) => emit(
+                detectShare * (k + v) / inputs.length,
+                null,
+                0,
+              ),
+            );
+            if (_cancelled) throw JobCancelledException();
+            // 재기에 실패하면 그 조각만 흔들림 줄이기 없이 만든다(작업 전체를 멈추지 않는다).
+            if (k == 0) stabA = ok ? inp.name : null;
+            if (k == 1) stabB = ok ? inp.name : null;
+          }
+        }
+        final encShare = stab ? 1 - detectShare : 1.0;
+        final encBase = stab ? detectShare : 0.0;
+
         var attemptGpu = useGpu;
         while (true) {
           final args = settings.lossless
@@ -339,6 +392,9 @@ class Executor {
                     settings.codec,
                     preferGpu: attemptGpu,
                   ),
+                  stabA: stabA,
+                  stabB: stabB,
+                  gainDb: gainDb,
                 );
 
           final result = await _runFFmpeg(
@@ -347,7 +403,11 @@ class Executor {
             onProgress: (us, speed, totalSize) {
               final sec = us / 1000000.0;
               final inner = unitDur <= 0 ? 0.0 : (sec / unitDur);
-              emit(inner.clamp(0.0, 1.0), speed, totalSize);
+              emit(
+                encBase + encShare * inner.clamp(0.0, 1.0),
+                speed,
+                totalSize,
+              );
             },
           );
 
@@ -554,14 +614,27 @@ class Executor {
     OutputSettings s,
     String outPath, {
     required String encoder,
+    String? stabA,
+    String? stabB,
+    Map<String, double> gainDb = const {},
   }) {
     if (unit.join != null) {
-      return transitionArgs(unit, s, outPath, encoder: encoder);
+      return transitionArgs(
+        unit,
+        s,
+        outPath,
+        encoder: encoder,
+        stabA: stabA,
+        stabB: stabB,
+        gainDb: gainDb,
+      );
     }
     final clip = unit.clip;
     final filter = buildFilterChain(
       clip,
       s,
+      fx: unit.fx,
+      stabFile: stabA,
       fadeIn: unit.fadeIn,
       fadeOut: unit.fadeOut,
       duration: unit.duration,
@@ -603,11 +676,13 @@ class Executor {
     args.addAll(['-vf', '$filter,$kVideoTailPad']);
     if (clip.spec.hasAudio) {
       final af = buildAudioFilter(
-        clip,
+        unit.fx,
         fadeIn: unit.fadeIn,
         fadeOut: unit.fadeOut,
         duration: unit.duration,
         fadeSec: unit.fadeSec,
+        wind: s.polish.wind,
+        gainDb: gainDb[clip.id] ?? 0,
       );
       args.addAll([
         '-af',
@@ -644,29 +719,34 @@ class Executor {
   /// 어두워지고 뒤 조각 시작은 밝아진다. 결과물의 맨 처음과 맨 끝은
   /// 건드리지 않는다. 너무 짧은 조각은 대부분이 검은 화면이 되므로 뺀다.
   static List<SegmentUnit> buildUnits(List<ClipItem> clips, OutputSettings s) {
-    final raw = <SegmentUnit>[];
-    for (var i = 0; i < clips.length; i++) {
-      final c = clips[i];
-      for (final r in c.ranges) {
-        raw.add(
-          SegmentUnit(
-            clip: c,
-            clipIndex: i,
-            range: r,
-            trimmed: c.edit.isTrimmed,
-          ),
-        );
-      }
-    }
+    final flat = flattenPieces(clips);
+    final raw = <SegmentUnit>[
+      for (final r in flat)
+        SegmentUnit(
+          clip: r.clip,
+          clipIndex: r.clipIndex,
+          range: r.piece.range,
+          trimmed: r.trimmed,
+          fx: r.piece.fx,
+        ),
+    ];
     if ((!s.smoothTransitions && !s.fadeEnds) || s.lossless) return raw;
     // 겹치기 전환은 몸통/전환 조각으로 나눠 따로 만든다.
     if (overlapActive(s)) return buildOverlapUnits(clips, s);
 
+    // 페이드는 이음매(남긴 구간의 경계)에만. 효과 경계로 나뉜 조각 사이에는 넣지 않는다.
+    // 너무 짧은지는 남긴 구간 전체 길이로 본다.
+    final groupLen = <int, double>{};
+    for (var k = 0; k < flat.length; k++) {
+      groupLen[flat[k].group] = (groupLen[flat[k].group] ?? 0) + raw[k].duration;
+    }
     final fadeSec = s.transitionLength.seconds;
     final out = <SegmentUnit>[];
     for (var k = 0; k < raw.length; k++) {
       final u = raw[k];
-      final canFade = u.duration >= fadeSec * 3;
+      final pc = flat[k].piece;
+      final canFade =
+          groupLen[flat[k].group]! >= fadeSec * 3 && u.duration >= fadeSec;
       final first = k == 0;
       final last = k == raw.length - 1;
       out.add(
@@ -675,8 +755,13 @@ class Executor {
           clipIndex: u.clipIndex,
           range: u.range,
           trimmed: u.trimmed,
-          fadeIn: canFade && (first ? s.fadeEnds : s.smoothTransitions),
-          fadeOut: canFade && (last ? s.fadeEnds : s.smoothTransitions),
+          fx: u.fx,
+          fadeIn: canFade &&
+              pc.seamBefore &&
+              (first ? s.fadeEnds : s.smoothTransitions),
+          fadeOut: canFade &&
+              pc.seamAfter &&
+              (last ? s.fadeEnds : s.smoothTransitions),
           fadeSec: fadeSec,
           fadeColor: s.transitionStyle.endsDip,
         ),
@@ -687,19 +772,31 @@ class Executor {
 
   /// 오디오 필터: 소리 크기 + 이음매 페이드.
   static String buildAudioFilter(
-    ClipItem clip, {
+    Fx fx, {
     bool fadeIn = false,
     bool fadeOut = false,
     double duration = 0,
     double fadeSec = kFadeSec,
+    bool wind = false,
+    double gainDb = 0,
   }) {
     final parts = <String>[];
-    final v = clip.edit.volume;
-    if (v != VolumeLevel.normal) {
-      parts.add('volume=${v.gain.toStringAsFixed(2)}');
+    // 바람 소리: 마이크에 부딪히는 낮은 웅웅거림을 깎고(고역 통과),
+    // 남은 넓은 잡음을 조금 걷어낸다. 사람 목소리는 거의 그대로 남는 세기.
+    if (wind) parts.addAll(kWindFilter);
+    // 속도: 음 높이는 그대로 빠르게·느리게. 한 번에 2배까지만 바꿔 여러 번 걸면
+    // 큰 배수에서도 소리가 덜 뭉개진다.
+    if (fx.speed != 1.0) parts.addAll(atempoChain(fx.speed));
+    final v = fx.volume;
+    // 소리 크기 맞추기로 잰 보정값(dB)을 사용자가 고른 크기에 곱한다. 끄기는 그대로 끔.
+    final g = v == VolumeLevel.mute ? 0.0 : v.gain * _dbToGain(gainDb);
+    if (v != VolumeLevel.normal || gainDb != 0) {
+      parts.add(
+        'volume=${gainDb == 0 ? v.gain.toStringAsFixed(2) : g.toStringAsFixed(3)}',
+      );
       // 키우면 큰 소리가 찢어진다. 리미터로 천장을 둔다.
       // latency=1 로 리미터 지연을 보정해야 화면과 소리가 어긋나지 않는다.
-      if (v.gain > 1) parts.add('alimiter=limit=0.95:level=0:latency=1');
+      if (g > 1) parts.add('alimiter=limit=0.95:level=0:latency=1');
     }
     if (fadeIn) parts.add('afade=t=in:st=0:d=$fadeSec');
     if (fadeOut && duration > fadeSec) {
@@ -709,6 +806,43 @@ class Executor {
       );
     }
     return parts.join(',');
+  }
+
+  /// 바람 소리 줄이기 필터.
+  static const kWindFilter = [
+    'highpass=f=120:poles=2',
+    'afftdn=nr=12:nf=-40:tn=1',
+  ];
+
+  static double _dbToGain(double db) =>
+      db == 0 ? 1.0 : math.pow(10, db / 20).toDouble();
+
+  /// 소리 크기 맞추기 목표(LUFS). 방송·유튜브보다 조금 낮게.
+  static const double kTargetLufs = -16;
+
+  /// 한 영상에 줄 수 있는 보정 폭(dB). 아주 조용한 영상을 무리하게 키우면 잡음만 커진다.
+  static const double kMaxGainDb = 12;
+
+  /// 잰 크기(LUFS)로 보정값(dB). 거의 무음이면 건드리지 않는다.
+  static double loudnessGainDb(double lufs) {
+    if (lufs.isNaN || lufs < -50) return 0;
+    return (kTargetLufs - lufs).clamp(-kMaxGainDb, kMaxGainDb).toDouble();
+  }
+
+  /// atempo 를 2배(또는 0.5배) 이하 단계로 나눈 목록.
+  static List<String> atempoChain(double speed) {
+    final out = <String>[];
+    var left = speed;
+    while (left > 2.0 + 1e-9) {
+      out.add('atempo=2.0');
+      left /= 2.0;
+    }
+    while (left < 0.5 - 1e-9) {
+      out.add('atempo=0.5');
+      left /= 0.5;
+    }
+    if ((left - 1).abs() > 1e-9) out.add('atempo=${left.toStringAsFixed(6)}');
+    return out;
   }
 
   static List<String> videoEncodeArgs(String encoder, OutputSettings s) {
@@ -830,12 +964,16 @@ class Executor {
   static String buildFilterChain(
     ClipItem clip,
     OutputSettings s, {
+    Fx? fx,
+    String? stabDetect,
+    String? stabFile,
     bool fadeIn = false,
     bool fadeOut = false,
     double duration = 0,
     double fadeSec = kFadeSec,
     TransitionStyle fadeColor = TransitionStyle.dipBlack,
   }) {
+    final f = fx ?? clip.edit.fxAt(0, clip.userRotation);
     final parts = <String>[];
 
     // 0) 픽셀 종횡비 정규화.
@@ -850,7 +988,7 @@ class Executor {
     }
 
     // 1) 사용자 지정 회전 (시계방향)
-    switch (clip.userRotation) {
+    switch (f.rotation) {
       case 90:
         parts.add('transpose=1'); // 시계방향 90도
         break;
@@ -877,6 +1015,23 @@ class Executor {
       ]);
     }
 
+    // 2-1) 흔들림 줄이기(두 번 읽기). 크기를 맞추기 전, 원본 해상도에서 재고 다듬는다.
+    // 재기(detect)는 여기까지의 체인 + vidstabdetect 로 끝낸다. 다듬기는 같은 자리에
+    // 같은 순서로 들어가야 프레임이 맞는다.
+    if (stabDetect != null) {
+      parts.add('vidstabdetect=shakiness=6:accuracy=12:result=$stabDetect');
+      return parts.join(',');
+    }
+    if (stabFile != null) {
+      // 확대는 모든 조각에 같은 값(5%). 조각마다 알맞은 확대를 고르게 하면
+      // 효과 경계로 나뉜 조각 사이에서 화면 크기가 툭 바뀐다.
+      parts.add(
+        'vidstabtransform=input=$stabFile:smoothing=15:optzoom=0:zoom=5'
+        ':interpol=bicubic',
+      );
+      parts.add('unsharp=5:5:0.6:3:3:0.3');
+    }
+
     // 3) 목표 크기에 맞춤
     final w = s.width;
     final h = s.height;
@@ -893,6 +1048,12 @@ class Executor {
     // 이어붙인 결과에서 특정 구간만 가로로 늘어나 보인다.
     parts.add('setsar=1');
 
+    // 4-1) 속도. 시간축을 줄이거나 늘린 뒤 fps 가 프레임을 솎거나 채운다
+    // (빠르게면 장면을 건너뛰고, 느리게면 같은 장면을 되풀이).
+    if (f.speed != 1.0) {
+      parts.add('setpts=(PTS-STARTPTS)/${f.speed.toStringAsFixed(6)}');
+    }
+
     // 5) 프레임레이트 고정 (VFR → CFR)
     // 폰 영상은 대부분 가변 프레임레이트다. 고정하지 않으면
     // 뒤로 갈수록 소리와 화면이 어긋난다.
@@ -901,7 +1062,7 @@ class Executor {
     parts.add('format=yuv420p');
 
     // 6) 밝기. 톤매핑 뒤, 8비트로 내린 다음에 건다.
-    final b = clip.edit.brightness;
+    final b = f.brightness;
     if (b != BrightnessLevel.normal) {
       parts.add('eq=gamma=${b.gamma.toStringAsFixed(2)}');
     }
@@ -995,6 +1156,193 @@ class Executor {
     return RunResult(code, '', utf8.decode(errBytes, allowMalformed: true));
   }
 
+  // --- 더 다듬기 ------------------------------------------------------------
+
+  /// 영상마다 소리 크기(LUFS)를 재서 보정값(dB)으로. 결과는 작업 폴더에 남겨
+  /// 이어하기 때 다시 재지 않는다. 소리 없는 영상·재기 실패는 보정 없음(0).
+  Future<Map<String, double>> _measureLoudness(
+    List<ClipItem> clips,
+    Directory jobDir,
+    StreamController<JobProgress> out,
+  ) async {
+    final f = File(p.join(jobDir.path, 'loudness.json'));
+    final saved = <String, double>{};
+    try {
+      if (f.existsSync()) {
+        final m = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+        m.forEach((k, v) {
+          if (v is num) saved[k] = v.toDouble();
+        });
+      }
+    } on Object {
+      // 깨졌으면 다시 잰다.
+    }
+    final result = <String, double>{};
+    for (var i = 0; i < clips.length; i++) {
+      if (_cancelled) throw JobCancelledException();
+      final c = clips[i];
+      if (!c.spec.hasAudio) continue;
+      // 편집이 끝난 결과를 잰다. 편집이 바뀌면 다시 잰다.
+      final key = '${c.spec.path}|${c.spec.fileSize}|${c.edit.signature}';
+      var lufs = saved[key];
+      if (lufs == null) {
+        out.add(
+          JobProgress(
+            stage: JobStage.preparing,
+            progress: 0,
+            fileIndex: i + 1,
+            fileCount: clips.length,
+            currentFile: c.spec.fileName,
+            message: '소리 크기를 재는 중  ${i + 1} / ${clips.length}',
+          ),
+        );
+        lufs = await measureEditedLoudness(c);
+        if (_cancelled) throw JobCancelledException();
+        saved[key] = lufs ?? double.nan;
+        try {
+          f.writeAsStringSync(
+            jsonEncode({
+              for (final e in saved.entries)
+                if (!e.value.isNaN) e.key: e.value,
+            }),
+            flush: true,
+          );
+        } on Object {
+          // 못 남겨도 이번 작업은 진행한다.
+        }
+      }
+      final g = lufs == null ? 0.0 : loudnessGainDb(lufs);
+      log.line(
+        '소리 크기: ${c.spec.fileName} '
+        '${lufs == null || lufs.isNaN ? '재지 못함' : '${lufs.toStringAsFixed(1)} LUFS'}'
+        ' → ${g >= 0 ? '+' : ''}${g.toStringAsFixed(1)} dB',
+      );
+      if (g != 0) result[c.id] = g;
+    }
+    return result;
+  }
+
+  /// 편집이 끝난 결과(남긴 구간 · 그 구간의 소리 크기·끄기)의 통합 소리 크기.
+  /// 메인 창 기능은 모두 편집 결과를 한 영상으로 본다. 그래서 편집 창에서
+  /// 작게·크게로 손으로 맞춘 영상도 결과물 기준으로 다시 맞춰지고, 소리를 끈
+  /// 곳은 재는 데서 빠진다(전부 껐으면 거의 무음 → 보정 없음). 속도는 소리
+  /// 크기를 거의 바꾸지 않아 재는 데서 뺀다.
+  Future<double?> measureEditedLoudness(ClipItem c) async {
+    final pcs = c.pieces;
+    // 조각이 너무 많으면 입력이 많아지므로 파일 전체로 잰다.
+    if (pcs.length > 60) return measureLoudness(c.spec.path);
+    final whole = !c.edit.isTrimmed && pcs.length == 1;
+    final args = <String>['-hide_banner', '-nostdin', '-progress', 'pipe:1'];
+    final chains = <String>[];
+    for (var i = 0; i < pcs.length; i++) {
+      final pc = pcs[i];
+      if (!whole) {
+        args.addAll([
+          '-ss',
+          pc.range.start.toStringAsFixed(3),
+          '-t',
+          pc.range.length.toStringAsFixed(3),
+        ]);
+      }
+      args.addAll(['-i', c.spec.path]);
+      final v = pc.fx.volume;
+      chains.add(
+        '[$i:a:0]aresample=48000,aformat=channel_layouts=stereo'
+        '${v == VolumeLevel.normal ? '' : ',volume=${v.gain.toStringAsFixed(2)}'}'
+        '[a$i]',
+      );
+    }
+    final cat = [for (var i = 0; i < pcs.length; i++) '[a$i]'].join();
+    chains.add('${cat}concat=n=${pcs.length}:v=0:a=1,ebur128=framelog=quiet[o]');
+    args.addAll([
+      '-filter_complex',
+      chains.join(';'),
+      '-map',
+      '[o]',
+      '-f',
+      'null',
+      '-',
+    ]);
+    final r = await _runFFmpeg(args, workingDirectory: p.dirname(c.spec.path));
+    if (!r.ok) return null;
+    final m = RegExp(r'I:\s+(-?[\d.]+) LUFS').allMatches(r.stderr).lastOrNull;
+    return m == null ? null : double.tryParse(m.group(1)!);
+  }
+
+  /// 파일 전체의 통합 소리 크기(LUFS). 못 재면 null.
+  Future<double?> measureLoudness(String path) async {
+    final r = await _runFFmpeg([
+      '-hide_banner',
+      '-nostdin',
+      '-progress',
+      'pipe:1',
+      '-i',
+      path,
+      '-map',
+      '0:a:0',
+      '-af',
+      'ebur128=framelog=quiet',
+      '-f',
+      'null',
+      '-',
+    ], workingDirectory: p.dirname(path));
+    if (!r.ok) return null;
+    final m = RegExp(r'I:\s+(-?[\d.]+) LUFS').allMatches(r.stderr).lastOrNull;
+    return m == null ? null : double.tryParse(m.group(1)!);
+  }
+
+  /// 흔들림 재기(vidstabdetect). [range] 가 null 이면 영상 전체. 결과는 작업 폴더의
+  /// [name] 파일. 이미 다 잰 것(.done)이 있으면 건너뛴다.
+  Future<bool> _detectShake(
+    ClipItem clip,
+    TimeRange? range,
+    Fx fx,
+    OutputSettings s,
+    Directory jobDir,
+    String name,
+    void Function(double) onProgress,
+  ) async {
+    final file = File(p.join(jobDir.path, name));
+    final mark = File('${file.path}.done');
+    if (mark.existsSync() && file.existsSync()) return true;
+    final len = range?.length ?? clip.spec.durationSec;
+    final chain = buildFilterChain(clip, s, fx: fx, stabDetect: name);
+    final args = [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-progress',
+      'pipe:1',
+      if (range != null) ...['-ss', range.start.toStringAsFixed(3)],
+      if (range != null) ...['-t', range.length.toStringAsFixed(3)],
+      '-i',
+      clip.spec.path,
+      '-map',
+      '0:v:0',
+      '-an',
+      '-vf',
+      chain,
+      '-f',
+      'null',
+      '-',
+    ];
+    final r = await _runFFmpeg(
+      args,
+      workingDirectory: jobDir.path,
+      onProgress: (us, _, _) {
+        if (len > 0) onProgress((us / 1e6 / len).clamp(0.0, 1.0));
+      },
+    );
+    if (!r.ok || !file.existsSync()) {
+      log.line('흔들림 재기 실패(이 조각은 그대로 만듦): ${clip.spec.fileName}');
+      log.command(tools.ffmpegPath, args, cwd: jobDir.path);
+      log.ffmpegOutput(r.stderr);
+      return false;
+    }
+    mark.writeAsStringSync('ok', flush: true);
+    return true;
+  }
+
   // --- 보조 ---------------------------------------------------------------
 
   static Duration? _estimateRemaining(
@@ -1031,6 +1379,11 @@ class Executor {
       if (s.smoothTransitions) {
         sb.write(
           '|smooth|${s.transitionStyle.name}|${s.transitionLength.name}',
+        );
+      }
+      if (s.polish.any) {
+        sb.write(
+          '|polish|${s.polish.loudness}|${s.polish.wind}|${s.polish.stabilize}',
         );
       }
       if (s.fadeEnds) {
@@ -1147,6 +1500,9 @@ class SegmentUnit {
   /// 영상을 잘랐는가. 자르지 않았으면 -ss/-t 없이 통째로 쓴다 —
   /// 길이를 못 읽은 영상(durationSec 0)도 그대로 처리되게 하기 위해서다.
   final bool trimmed;
+
+  /// 이 조각에 거는 효과(소리·밝기·속도·회전). 겹치기 전환 조각이면 앞 영상 쪽.
+  final Fx fx;
   final bool fadeIn;
   final bool fadeOut;
   final double fadeSec;
@@ -1160,6 +1516,7 @@ class SegmentUnit {
     required this.clipIndex,
     required this.range,
     required this.trimmed,
+    this.fx = Fx.none,
     this.fadeIn = false,
     this.fadeOut = false,
     this.fadeSec = kFadeSec,
@@ -1167,6 +1524,8 @@ class SegmentUnit {
     this.join,
   });
 
-  double get duration =>
-      join != null ? join!.d : (trimmed ? range.length : clip.spec.durationSec);
+  /// 결과물에서의 길이(속도 반영).
+  double get duration => join != null
+      ? join!.d
+      : (trimmed ? range.length : clip.spec.durationSec) / fx.speed;
 }

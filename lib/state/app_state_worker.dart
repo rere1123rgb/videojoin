@@ -306,6 +306,7 @@ extension AppStateWorker on AppState {
     transitionStyle = job.settings.transitionStyle;
     transitionLength = job.settings.transitionLength;
     fadeEnds = job.settings.fadeEnds;
+    polish = job.settings.polish;
     _recomputePlan(resetChoices: true);
     _restoreChoices(job.settings);
 

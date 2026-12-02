@@ -143,6 +143,7 @@ class QueueStore {
     'transStyle': s.transitionStyle.name,
     'transLen': s.transitionLength.name,
     'fadeEnds': s.fadeEnds,
+    if (s.polish.any) 'polish': s.polish.toJson(),
     'outputDir': s.outputDir,
     'outputName': s.outputName,
   };
@@ -192,6 +193,7 @@ class QueueStore {
         orElse: () => TransitionLength.normal,
       ),
       fadeEnds: m['fadeEnds'] == true,
+      polish: Polish.fromJson(m['polish']),
       outputDir: dir,
       outputName: name,
     );

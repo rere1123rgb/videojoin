@@ -71,6 +71,7 @@ extension AppStateQueueStore on AppState {
             items,
             smoothTransitions: sj.settings.smoothTransitions,
             fadeEnds: sj.settings.fadeEnds,
+            polish: sj.settings.polish,
           ),
         ),
       );
@@ -111,6 +112,7 @@ extension AppStateQueueStore on AppState {
     transitionStyle = s.transitionStyle;
     transitionLength = s.transitionLength;
     fadeEnds = s.fadeEnds;
+    polish = s.polish;
 
     final pl = plan;
     if (pl != null) {

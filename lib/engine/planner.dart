@@ -108,6 +108,58 @@ class BitrateOption {
   String get label => formatBitrate(bps);
 }
 
+/// 더 다듬기: 만들 때 결과물 전체에 자동으로 거는 손질. 모두 기본 꺼짐.
+class Polish {
+  /// 영상마다 소리 크기를 재서 비슷하게 맞춘다.
+  final bool loudness;
+
+  /// 바람 소리(낮은 웅웅거림·잡음)를 줄인다.
+  final bool wind;
+
+  /// 화면 흔들림을 줄인다(가장자리가 조금 잘리고 시간이 많이 걸린다).
+  final bool stabilize;
+
+  const Polish({
+    this.loudness = false,
+    this.wind = false,
+    this.stabilize = false,
+  });
+
+  static const none = Polish();
+
+  bool get any => loudness || wind || stabilize;
+
+  Polish copyWith({bool? loudness, bool? wind, bool? stabilize}) => Polish(
+    loudness: loudness ?? this.loudness,
+    wind: wind ?? this.wind,
+    stabilize: stabilize ?? this.stabilize,
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (loudness) 'loudness': true,
+    if (wind) 'wind': true,
+    if (stabilize) 'stabilize': true,
+  };
+
+  static Polish fromJson(Object? o) => o is Map
+      ? Polish(
+          loudness: o['loudness'] == true,
+          wind: o['wind'] == true,
+          stabilize: o['stabilize'] == true,
+        )
+      : none;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Polish &&
+      other.loudness == loudness &&
+      other.wind == wind &&
+      other.stabilize == stabilize;
+
+  @override
+  int get hashCode => Object.hash(loudness, wind, stabilize);
+}
+
 /// 사용자가 확정한 출력 설정.
 class OutputSettings {
   /// 재인코딩 없이 그대로 이어붙일지. 가능하면 이게 항상 최선이다.
@@ -137,6 +189,9 @@ class OutputSettings {
   /// [smoothTransitions] 와 별개로 켜고 끌 수 있다.
   bool fadeEnds;
 
+  /// 더 다듬기(소리 크기 맞추기·바람 소리·흔들림).
+  Polish polish;
+
   String outputDir;
 
   /// 확장자를 뺀 파일 이름.
@@ -156,6 +211,7 @@ class OutputSettings {
     this.transitionStyle = TransitionStyle.dipBlack,
     this.transitionLength = TransitionLength.normal,
     this.fadeEnds = false,
+    this.polish = Polish.none,
     required this.outputDir,
     required this.outputName,
   });
@@ -176,6 +232,7 @@ class OutputSettings {
     transitionStyle: transitionStyle,
     transitionLength: transitionLength,
     fadeEnds: fadeEnds,
+    polish: polish,
     outputDir: outputDir,
     outputName: outputName,
   );
@@ -251,6 +308,7 @@ class JobPlan {
     List<ClipItem> clips, {
     bool smoothTransitions = false,
     bool fadeEnds = false,
+    Polish polish = Polish.none,
   }) {
     final valid = clips.where((c) => c.spec.ok).toList();
     final warnings = <PlanWarning>[];
@@ -357,6 +415,8 @@ class JobPlan {
       blocked = '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.';
     } else if (fadeEnds) {
       blocked = '처음과 끝을 서서히 하려면 다시 만들어야 합니다.';
+    } else if (polish.any) {
+      blocked = '더 다듬기를 켜면 다시 만들어야 합니다.';
     } else {
       final keys = valid.map((c) => c.spec.concatCompatKey).toSet();
       if (keys.length > 1) {
@@ -729,6 +789,9 @@ class JobPlan {
 
     // HDR 톤매핑은 CPU 필터라 GPU 인코딩이어도 여기서 발목이 잡힌다.
     if (anyHdr) speed *= 0.4;
+
+    // 흔들림 줄이기: 한 번 더 읽어 흔들림을 재고(분석) 다듬은 화면을 만든다.
+    if (s.polish.stabilize) speed *= 0.35;
 
     speed = speed.clamp(0.05, 40.0);
     return math.max(5, outputDuration(s) / speed);

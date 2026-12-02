@@ -36,6 +36,7 @@ extension AppStateInit on AppState {
     }
     updateNoPopup = _prefs?.getBool('updateNoPopup') ?? false;
     updateAuto = _prefs?.getBool('updateAuto') ?? false;
+    updateNoCheck = _prefs?.getBool('updateNoCheck') ?? false;
     openFolderWhenDone = _prefs?.getBool('openFolderWhenDone') ?? false;
     preventSleep = _prefs?.getBool('preventSleep') ?? false;
     smoothTransitions = _prefs?.getBool('smoothTransitions') ?? false;
@@ -52,6 +53,12 @@ extension AppStateInit on AppState {
       orElse: () => TransitionLength.normal,
     );
     fadeEnds = _prefs?.getBool('fadeEnds') ?? false;
+    polish = Polish(
+      loudness: _prefs?.getBool('polishLoudness') ?? false,
+      wind: _prefs?.getBool('polishWind') ?? false,
+      stabilize: _prefs?.getBool('polishStabilize') ?? false,
+    );
+    polishOpen = _prefs?.getBool('polishOpen') ?? true;
     autoNaming = _prefs?.getBool('autoNaming') ?? true;
     nameSuffix = _prefs?.getString('nameSuffix') ?? '';
 

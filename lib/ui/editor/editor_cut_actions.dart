@@ -1,3 +1,4 @@
+import '../../engine/auto_trim.dart';
 import '../../engine/models.dart';
 import '../../engine/still_finder.dart';
 import '../../state/app_state.dart';
@@ -279,6 +280,93 @@ extension ClipEditorCutActions on ClipEditorController {
                 '멈춘 장면을 뺐습니다. 잘못했으면 [되돌리기].'
           : '멈춘 장면 ${todo.length}곳을 뺐습니다. 잘못했으면 [되돌리기].',
     );
+  }
+
+  // --- 처음·끝 자동 다듬기 ---
+
+  /// 맨 앞·맨 끝의 까만 화면·멈춘 화면을 뺀다(engine/auto_trim.dart).
+  /// 잰 값은 멈춘 장면 찾기와 같은 캐시를 쓴다.
+  Future<void> autoTrimEnds() async {
+    if (autoTrimming || stillSearching || dur <= 0) return;
+    var samples = ClipEditorController.stillCache[stillKey];
+    if (samples == null) {
+      autoTrimming = true;
+      autoTrimProgress = 0;
+      refresh();
+      try {
+        samples = await StillFinder(grabber.tools).measure(
+          spec,
+          onProgress: (v) {
+            autoTrimProgress = v;
+            refresh();
+          },
+          cancelled: () => disposed,
+        );
+      } on Object {
+        samples = const [];
+      }
+      if (disposed) return;
+      autoTrimming = false;
+      if (samples.isNotEmpty) {
+        ClipEditorController.stillCache[stillKey] = samples;
+      }
+      refresh();
+    }
+    if (samples.isEmpty) {
+      showHint('영상을 살펴보지 못했습니다.');
+      return;
+    }
+    // 편집이 끝난 결과(지금 남긴 구간)의 앞뒤를 다듬는다. 이미 뺀 곳은 보지 않는다.
+    final kept = [
+      for (final p in pieces.pieces)
+        if (p.keep) TimeRange(p.start, p.end),
+    ];
+    final cuts = autoTrimEdited(samples, kept);
+    if (cuts == null) {
+      showHint('앞뒤에 뺄 곳(까만 화면·멈춘 화면)이 없습니다.');
+      return;
+    }
+    // 결과물 기준으로 앞뒤에서 몇 초가 빠지는지.
+    double keptIn(double lo, double hi) => kept.fold<double>(0, (sum, r) {
+      final a = r.start > lo ? r.start : lo;
+      final b = r.end < hi ? r.end : hi;
+      return b > a ? sum + b - a : sum;
+    });
+    final front = keptIn(0, cuts.keepFrom);
+    final back = keptIn(cuts.keepTo, dur);
+    final next = pieces.copy();
+    if (cuts.keepFrom > 0) next.setRange(0, cuts.keepFrom, false);
+    if (cuts.keepTo < dur) next.setRange(cuts.keepTo, dur, false);
+    next.mergeSame();
+    if (!next.pieces.any((p) => p.keep)) {
+      showHint('전부 빼면 남는 것이 없습니다.');
+      return;
+    }
+    if (_sameKeep(next.toKeep(), pieces.toKeep())) {
+      showHint('앞뒤의 까만 화면·멈춘 화면은 이미 뺐습니다.');
+      return;
+    }
+    stop();
+    remember();
+    pieces = next;
+    selA = selB = null;
+    refresh();
+    final parts = [
+      if (front >= 0.05) '앞 ${formatClock(front)}',
+      if (back >= 0.05) '뒤 ${formatClock(back)}',
+    ];
+    showHint('${parts.join(' · ')} 를 뺐습니다. 잘못했으면 [되돌리기].');
+  }
+
+  static bool _sameKeep(List<TimeRange> a, List<TimeRange> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if ((a[i].start - b[i].start).abs() > 0.01 ||
+          (a[i].end - b[i].end).abs() > 0.01) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void startHere() {

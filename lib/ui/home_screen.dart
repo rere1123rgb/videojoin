@@ -101,6 +101,8 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+    // 켤 때 확인하지 않기: 접속하지 않는다([업데이트] 버튼을 누를 때만 확인).
+    if (s.updateNoCheck) return;
     await Future<void>.delayed(const Duration(seconds: 4));
     if (!mounted) return;
     final r = await s.checkForUpdate();

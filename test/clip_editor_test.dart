@@ -311,7 +311,7 @@ void main() {
       await tester.tap(find.text('여기를 구간 끝으로'));
       await tester.pump();
       expect(find.textContaining('고른 구간: '), findsOneWidget);
-      await tester.tap(find.text('고르기 취소'));
+      await tester.tap(find.text('고르기 취소').first);
       await tester.pump();
       expect(find.textContaining('고른 구간: '), findsNothing);
       expect(find.text('시작'), findsNothing);
@@ -420,7 +420,11 @@ void main() {
       await tester.tap(find.text('1분').at(2));
       await tester.pump();
       // 1번(Ctrl) 줄에 직접 30
-      final fields = find.byType(TextField);
+      // 편집 창에도 입력칸(속도 직접 입력)이 있으므로 이 창 안의 것만.
+      final fields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
       await tester.enterText(fields.at(0), '5000');
       await tester.pump();
       expect(find.textContaining('0.1 ~ 3600'), findsOneWidget);

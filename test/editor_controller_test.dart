@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:videojoin/engine/ffmpeg_tools.dart';
 import 'package:videojoin/engine/frame_grabber.dart';
 import 'package:videojoin/engine/models.dart';
+import 'package:videojoin/engine/still_finder.dart';
 import 'package:videojoin/state/app_state.dart';
 import 'package:videojoin/ui/editor/editor_controller.dart';
 
@@ -268,5 +269,53 @@ void main() {
     c.addListener(() => n++);
     c.seek(5);
     expect(n, greaterThan(0));
+  });
+  group('처음·끝 자동 다듬기', () {
+    // ffmpeg 없이: 잰 값을 캐시에 미리 넣어 둔다(1초마다 키프레임, 100초).
+    void fill(String Function(int t) kind) {
+      StillFinder.cache[StillFinder.keyOf(clip.spec)] = [
+        for (var t = 0; t <= 100; t++)
+          kind(t) == 'm'
+              ? StillSample(t.toDouble(), 20, 120)
+              : StillSample(t.toDouble(), 20, 5), // 까만 화면(밝기로만 판단)
+      ];
+    }
+
+    tearDown(StillFinder.cache.clear);
+
+    test('앞뒤를 빼고 되돌리기로 살린다', () async {
+      fill((t) => t <= 5 || t >= 90 ? 'd' : 'm');
+      await c.autoTrimEnds();
+      expect(c.currentEdit.keep, const [TimeRange(5, 90)]);
+      expect(c.hint, contains('앞 0:05 · 뒤 0:10 를 뺐습니다'));
+      expect(c.canUndo, isTrue);
+      expect(c.autoTrimming, isFalse);
+      expect(c.stillSamples, isNull, reason: '멈춘 장면 목록은 열지 않는다');
+
+      // 한 번 더 누르면 이미 뺀 것이라 그대로.
+      await c.autoTrimEnds();
+      expect(c.hint, contains('뺄 곳'));
+      expect(c.currentEdit.keep, const [TimeRange(5, 90)]);
+
+      c.undo();
+      expect(c.currentEdit.keep, isEmpty);
+    });
+
+    test('이미 자른 곳은 그대로 두고 더한다', () async {
+      fill((t) => t <= 5 ? 'd' : 'm');
+      c.seek(50);
+      c.endHere();
+      await c.autoTrimEnds();
+      expect(c.currentEdit.keep, const [TimeRange(5, 50)]);
+      expect(c.hint, contains('앞 0:05 를 뺐습니다'));
+    });
+
+    test('뺄 곳이 없으면 안내만', () async {
+      fill((_) => 'm');
+      await c.autoTrimEnds();
+      expect(c.currentEdit.keep, isEmpty);
+      expect(c.canUndo, isFalse);
+      expect(c.hint, contains('뺄 곳(까만 화면·멈춘 화면)이 없습니다'));
+    });
   });
 }
