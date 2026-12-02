@@ -43,7 +43,8 @@ class AppColors {
 double autoUiScale() {
   try {
     final view = ui.PlatformDispatcher.instance.views.first;
-    final logicalWidth = view.display.size.width / view.display.devicePixelRatio;
+    final logicalWidth =
+        view.display.size.width / view.display.devicePixelRatio;
     final scale = logicalWidth / 1920.0;
     return scale.clamp(1.0, 1.6);
   } on Object {
@@ -80,14 +81,15 @@ ThemeData buildAppTheme(double scale) {
     useMaterial3: true,
     brightness: Brightness.light,
     scaffoldBackgroundColor: AppColors.bg,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
-      brightness: Brightness.light,
-    ).copyWith(
-      primary: AppColors.primary,
-      surface: AppColors.surface,
-      error: AppColors.danger,
-    ),
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: AppColors.primary,
+          brightness: Brightness.light,
+        ).copyWith(
+          primary: AppColors.primary,
+          surface: AppColors.surface,
+          error: AppColors.danger,
+        ),
     fontFamilyFallback: fontFallback,
     visualDensity: VisualDensity.standard,
   );

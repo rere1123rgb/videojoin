@@ -90,8 +90,9 @@ class _TransitionPreviewState extends State<TransitionPreview>
   }
 
   void _load() {
-    final stream = AssetImage('assets/transitions/${widget.asset}.jpg')
-        .resolve(createLocalImageConfiguration(context));
+    final stream = AssetImage(
+      'assets/transitions/${widget.asset}.jpg',
+    ).resolve(createLocalImageConfiguration(context));
     if (_stream?.key == stream.key) return;
     _unlisten();
     _listener = ImageStreamListener((info, _) {
@@ -119,7 +120,9 @@ class _TransitionPreviewState extends State<TransitionPreview>
 
   void _onTick(Duration elapsed) {
     final f = TransitionPreview.frameAt(
-        elapsed.inMilliseconds, widget.transitionSeconds);
+      elapsed.inMilliseconds,
+      widget.transitionSeconds,
+    );
     if (f != _frame) setState(() => _frame = f);
   }
 
@@ -163,8 +166,12 @@ class _FramePainter extends CustomPainter {
       fw,
       fh,
     );
-    canvas.drawImageRect(sheet, src, Offset.zero & size,
-        Paint()..filterQuality = FilterQuality.medium);
+    canvas.drawImageRect(
+      sheet,
+      src,
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
   }
 
   @override

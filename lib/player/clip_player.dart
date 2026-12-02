@@ -31,6 +31,10 @@ class ClipPlayer {
   /// 소리. 준비가 늦게 끝나면 나중에 넣어도 된다 — 다음 [play] 부터 쓴다.
   AudioTrack? audio;
 
+  /// 빨리 보기용 소리(속도 → 음 높이를 유지한 채 빠르게 만든 소리).
+  /// 없는 속도로 틀면 소리 없이 튼다. 준비되면 넣고 다시 [play] 한다.
+  final Map<double, AudioTrack> spedAudio = {};
+
   /// 지금 보여줄 그림. 그림은 이 객체가 갖고 있다가 버린다(dispose).
   /// 화면 쪽에서 dispose 하지 말 것.
   final ValueNotifier<ui.Image?> frame = ValueNotifier<ui.Image?>(null);
@@ -48,7 +52,7 @@ class ClipPlayer {
   VoidCallback? onEnded;
 
   ClipPlayer({required this.tools, required this.spec})
-      : geometry = PlayGeometry.of(spec);
+    : geometry = PlayGeometry.of(spec);
 
   /// 재생 화면 크기와 초당 장수. 화면 쪽에서 비율을 잡을 때 쓴다.
   /// (느려서 줄여 다시 띄운 뒤에는 그림이 이보다 작아지지만 비율은 같다.)
@@ -62,6 +66,12 @@ class ClipPlayer {
   /// 테스트 전용: 지금 재생기가 보여준 마지막 그림이 시계보다 얼마나 늦었나(초).
   @visibleForTesting
   double get debugLagSec => _pump?.lastLagSec ?? 0;
+
+  /// 테스트 전용: 지금 틀고 있는 소리 조각이 원본의 몇 초부터인가(속도 반영).
+  /// 소리를 안 틀고 있으면 null.
+  @visibleForTesting
+  double? get debugAudioStartSec =>
+      _audioOn && _chunk != null ? _chunk!.startSec * _speed : null;
 
   /// 느려서 다시 띄울 때 쓰는 긴 변. 4K 를 960 으로 줄여 풀어도 못 따라가는
   /// PC 라면 그림 변환·복사 비용이 1/4 인 480 쯤은 되어야 한다.
@@ -102,6 +112,16 @@ class ClipPlayer {
   double? _audioUntil;
   double _gain = 1.0;
 
+  /// 지금 재생의 속도. 소리 조각의 시각은 원본 시각 ÷ 속도다.
+  double _speed = 1.0;
+
+  /// 지금 재생의 끝(play 에 준 untilSec). 속도를 이어 바꿀 때 쓴다.
+  double? _untilSec;
+
+  /// 속도를 이어 바꾸려고 띄워 둔, 아직 넘겨받기 전의 재생기.
+  FramePump? _incoming;
+  bool _keyOnly = false;
+
   /// 지금 재생의 소리 준비를 그만두게 하는 표식. 멈추거나 새로 틀면 취소한다.
   AudioCancel? _audioCancel;
 
@@ -109,8 +129,14 @@ class ClipPlayer {
   /// 이미 틀고 있으면 멈추고 새로 시작한다.
   ///
   /// [gain] 은 소리 크기 배율(편집 창의 소리 설정). 이 재생의 소리 조각에만 쓴다.
-  Future<void> play(double fromSec,
-      {double? untilSec, bool muted = false, double gain = 1.0}) async {
+  Future<void> play(
+    double fromSec, {
+    double? untilSec,
+    bool muted = false,
+    double gain = 1.0,
+    double speed = 1.0,
+    bool keyOnly = false,
+  }) async {
     if (_disposed) return;
     // 화면은 play/stop 을 기다리지 않고 연달아 부른다(버튼 연타, 막대 끌기).
     // 앞 재생이 끝나기를 기다리는 사이에 더 새로운 명령이 왔으면 이 명령은
@@ -130,30 +156,42 @@ class ClipPlayer {
       return;
     }
 
-    final a = muted ? null : audio;
+    _speed = speed;
+    _keyOnly = keyOnly;
+    // 소리 조각의 시각은 소리 파일 기준(원본 시각 ÷ 속도)이다.
+    final a = muted ? null : (speed == 1.0 ? audio : spedAudio[speed]);
     final audioEnd = a == null
         ? null
-        : (untilSec == null || untilSec > a.durationSec
-            ? a.durationSec
-            : untilSec);
+        : (untilSec == null || untilSec / speed > a.durationSec
+              ? a.durationSec
+              : untilSec / speed);
     _audioUntil = audioEnd;
+    _untilSec = untilSec;
     _gain = gain;
     final cancel = _audioCancel = AudioCancel();
     // 소리 조각은 ffmpeg 이 뜨는 동안 함께 써 둔다. 첫 조각은 짧게 써서(재생이 바로
     // 시작되도록) 큰 파일을 읽고 쓰느라 늦어지지 않게 하고, 뒤는
     // _maybeContinueAudio 가 이어서 쓴다.
-    final chunkF = a == null || from >= audioEnd!
+    final chunkF = a == null || from / speed >= audioEnd!
         ? null
-        : AudioOut.prepare(a, from,
-            untilSec: audioEnd, gain: gain, first: true, cancel: cancel);
+        : AudioOut.prepare(
+            a,
+            from / speed,
+            untilSec: audioEnd,
+            gain: gain,
+            first: true,
+            cancel: cancel,
+          );
 
-    _startPump(gen,
-        from: from,
-        untilSec: untilSec,
-        geo: geometry,
-        audioTrack: a,
-        chunkF: chunkF,
-        restart: false);
+    _startPump(
+      gen,
+      from: from,
+      untilSec: untilSec,
+      geo: geometry,
+      audioTrack: a,
+      chunkF: chunkF,
+      restart: false,
+    );
     await _pump?.start();
   }
 
@@ -175,6 +213,8 @@ class ClipPlayer {
       // 다시 띄울 때는 소리가 계속 나는 중이라 시계가 띄운 순간부터 가야 한다.
       anchorToSpawn: restart,
       extraInputArgs: restart ? const [] : debugFirstPumpInputArgs,
+      speed: _speed,
+      keyOnly: _keyOnly,
     );
     _pump = pump;
     if (!restart) {
@@ -201,7 +241,7 @@ class ClipPlayer {
       if (gen != _gen) return;
       // 위치는 시계를 따른다. 프레임 시각(index)을 쓰면 디코딩이 느릴 때 위치가
       // 소리보다 뒤처진다.
-      var pos = from + (pump.clockSec > 0 ? pump.clockSec : 0);
+      var pos = from + (pump.clockSec > 0 ? pump.clockSec * _speed : 0);
       if (untilSec != null && pos > untilSec) pos = untilSec;
       _maybeContinueAudio(gen, audioTrack, pos);
       _show(gen, bytes, geo, pos);
@@ -213,26 +253,106 @@ class ClipPlayer {
 
   /// 디코딩이 실시간을 못 따라가 화면이 소리보다 계속 늦다. 소리는 그대로 두고
   /// 화면만 지금 시각부터 더 작은 크기로 다시 띄운다.
-  void _recoverFromLag(int gen, FramePump old, double from, double? untilSec,
-      AudioTrack? audioTrack) {
+  void _recoverFromLag(
+    int gen,
+    FramePump old,
+    double from,
+    double? untilSec,
+    AudioTrack? audioTrack,
+  ) {
     if (gen != _gen || _pump != old || _disposed) return;
-    final base = from + old.clockSec;
+    final base = from + old.clockSec * _speed;
+    // 빠르게 훑는 중(5배 이상)에 모든 장면을 못 따라가면 키프레임만 풀게 바꾼다.
+    // 작은 화면으로 줄여도 풀어야 할 장면 수는 같아서 소용없다.
+    final toKeyOnly = _speed >= 5 && !_keyOnly;
+    if (toKeyOnly) _keyOnly = true;
     // 거의 끝났으면 다시 띄우느라 끊기는 것보다 그대로 끝내는 게 낫다.
     if (untilSec != null && untilSec - base < 0.5) return;
     if (base >= spec.durationSec - 0.3) return;
-    lagging.value = true;
+    if (!toKeyOnly) lagging.value = true;
     // 늦게 도착할 옛 프레임이 새 그림에 섞이지 않게 먼저 끊는다(stop 의 앞부분은
     // 동기로 끝난다). 프로세스가 사라지길 기다리지는 않는다.
     unawaited(old.stop());
     _pendingBytes = null;
-    _startPump(gen,
-        from: base,
-        untilSec: untilSec,
-        geo: PlayGeometry.of(spec, longSide: lagLongSide),
-        audioTrack: audioTrack,
-        chunkF: null,
-        restart: true);
+    _startPump(
+      gen,
+      from: base,
+      untilSec: untilSec,
+      geo: toKeyOnly
+          ? old.geometry
+          : PlayGeometry.of(spec, longSide: lagLongSide),
+      audioTrack: audioTrack,
+      chunkF: null,
+      restart: true,
+    );
     unawaited(_pump?.start());
+  }
+
+  /// 재생을 끊지 않고 속도를 바꾼다(꾹 눌러 훑기에서 2→5→10배).
+  ///
+  /// 새 속도의 재생기를 지금 자리보다 조금 앞에서 미리 띄워 두고, 첫 장면이
+  /// 준비되면 넘겨받는다. 그동안 옛 재생기가 계속 그린다. 처음부터 다시 틀면
+  /// 띄우는 동안 화면이 0.2~0.3초 멈춰 "뚝뚝" 끊겨 보인다.
+  /// 소리는 끈다(빠른 훑기에서는 알아들을 수 없다).
+  void switchSpeed(double speed, {bool keyOnly = false}) {
+    final old = _pump;
+    if (old == null || !playing.value || _disposed) {
+      return;
+    }
+    _incoming?.stop();
+    final until = _untilSec;
+    final end = until ?? spec.durationSec;
+    // 새 재생기가 첫 장면을 내기까지 걸리는 동안(약 0.3초) 옛 재생기가 간 만큼 앞에서.
+    var from = position.value + 0.3 * _speed;
+    if (from > end - 0.5) from = position.value;
+    final gen2 = _gen + 1;
+    final pump = FramePump(
+      tools: tools,
+      spec: spec,
+      fromSec: from,
+      untilSec: until,
+      geometry: old.geometry,
+      speed: speed,
+      keyOnly: keyOnly,
+    );
+    _incoming = pump;
+    pump.onStarted = () {
+      if (_incoming != pump || _pump != old || _disposed) {
+        unawaited(pump.stop());
+        return;
+      }
+      _incoming = null;
+      _gen = gen2;
+      _pump = pump;
+      _speed = speed;
+      _keyOnly = keyOnly;
+      unawaited(old.stop());
+      // 빠른 훑기는 소리 없이.
+      _audioCancel?.cancel();
+      _audioCancel = null;
+      if (_audioOn) {
+        AudioOut.stop();
+        _audioOn = false;
+      }
+      _chunk = null;
+      _nextChunk = null;
+    };
+    pump.onFrame = (bytes, index) {
+      if (gen2 != _gen) return;
+      var pos = from + (pump.clockSec > 0 ? pump.clockSec * speed : 0);
+      if (until != null && pos > until) pos = until;
+      _show(gen2, bytes, pump.geometry, pos);
+    };
+    pump.onLag = (clock) => _recoverFromLag(gen2, pump, from, until, null);
+    pump.onEnded = () {
+      if (gen2 == _gen) {
+        _ended(gen2, until);
+      } else if (_incoming == pump) {
+        // 넘겨받기 전에 끝났다(끝 바로 앞이었다). 옛 재생기가 마저 간다.
+        _incoming = null;
+      }
+    };
+    unawaited(pump.start());
   }
 
   /// [untilSec] 또는 파일 끝까지 다 틀었다(멈춤으로 끝난 것이 아님).
@@ -259,9 +379,16 @@ class ClipPlayer {
     final until = _audioUntil;
     if (a == null || c == null || until == null || !_audioOn) return;
     if (c.endSec >= until - 0.01) return;
+    // 조각 시각은 소리 파일 기준이다. 원본 위치를 속도로 나눠 비교한다.
+    pos = pos / _speed;
     if (_nextChunk == null && pos >= c.endSec - 20) {
-      _nextChunk = AudioOut.prepare(a, c.endSec,
-          untilSec: until, gain: _gain, cancel: _audioCancel);
+      _nextChunk = AudioOut.prepare(
+        a,
+        c.endSec,
+        untilSec: until,
+        gain: _gain,
+        cancel: _audioCancel,
+      );
     }
     final next = _nextChunk;
     if (next != null && pos >= c.endSec) {
@@ -376,6 +503,9 @@ class ClipPlayer {
   Future<void> _halt() async {
     _gen++;
     final pump = _pump;
+    final incoming = _incoming;
+    _incoming = null;
+    if (incoming != null) unawaited(incoming.stop());
     _finish();
     // _decoding 은 건드리지 않는다. 변환 중인 그림의 콜백이 곧 와서 직접 끈다.
     // 여기서 꺼 버리면 옛 변환이 끝나기 전에 새 변환이 시작되어 둘이 겹치고,

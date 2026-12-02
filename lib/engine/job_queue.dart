@@ -63,10 +63,7 @@ class QueuedJob {
       status == QueuedStatus.skipped;
 
   String get summaryLine {
-    final parts = <String>[
-      '$clipCount개',
-      formatDurationKorean(totalDuration),
-    ];
+    final parts = <String>['$clipCount개', formatDurationKorean(totalDuration)];
     if (settings.lossless) {
       parts.add('그대로 이어붙이기');
     } else {

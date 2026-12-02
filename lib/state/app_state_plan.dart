@@ -44,8 +44,11 @@ extension AppStatePlan on AppState {
       return;
     }
 
-    final newPlan = JobPlan.analyze(clips,
-        smoothTransitions: smoothTransitions, fadeEnds: fadeEnds);
+    final newPlan = JobPlan.analyze(
+      clips,
+      smoothTransitions: smoothTransitions,
+      fadeEnds: fadeEnds,
+    );
     plan = newPlan;
 
     // 무손실이 가능하면 그게 기본이다.
@@ -166,13 +169,11 @@ extension AppStatePlan on AppState {
   }
 
   /// 저장 폴더가 지금 영상 폴더를 따라가고 있는지.
-  bool get outputDirIsAuto =>
-      !outputDirManual && sourceFolder() != null;
+  bool get outputDirIsAuto => !outputDirManual && sourceFolder() != null;
 
   /// 영상이 있던 폴더로 되돌릴 수 있는 상태인지.
   bool get canResetOutputDir =>
-      outputDirManual && sourceFolder() != null &&
-      sourceFolder() != outputDir;
+      outputDirManual && sourceFolder() != null && sourceFolder() != outputDir;
 
   // --- 설정 변경 -------------------------------------------------------------
 

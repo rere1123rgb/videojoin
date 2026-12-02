@@ -16,7 +16,8 @@ class Thumbnailer {
   Thumbnailer(this.tools);
 
   static Directory cacheDirectory() {
-    final base = Platform.environment['LOCALAPPDATA'] ??
+    final base =
+        Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['APPDATA'] ??
         Directory.systemTemp.path;
     final dir = Directory(p.join(base, 'videojoin', 'thumbs'));
@@ -26,7 +27,8 @@ class Thumbnailer {
 
   /// 경로 + 크기 + 수정시각 키. 같은 이름의 다른 파일이면 옛 썸네일을 쓰지 않는다.
   static String _key(VideoSpec spec) {
-    final src = '${spec.path}|${spec.fileSize}|'
+    final src =
+        '${spec.path}|${spec.fileSize}|'
         '${spec.fileModified.millisecondsSinceEpoch}';
     var hash = 0x811c9dc5;
     for (final unit in utf8.encode(src)) {
@@ -46,41 +48,37 @@ class Thumbnailer {
     // 맨 앞은 검은 화면/페이드인인 경우가 많아 살짝 뒤에서 뽑는다.
     final seek = (spec.durationSec * 0.12).clamp(0.0, 8.0);
 
-    final res = await runCaptured(
-      tools.ffmpegPath,
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-y',
-        // -ss 를 -i 앞에 두면 키프레임 단위로 빠르게 건너뛴다.
-        '-ss', seek.toStringAsFixed(3),
-        '-i', spec.path,
-        '-frames:v', '1',
-        // 4K 를 그대로 디코딩하지 않도록 바로 줄인다.
-        '-vf', 'scale=$width:-2:flags=fast_bilinear',
-        '-q:v', '5',
-        outPath,
-      ],
-      timeout: const Duration(seconds: 30),
-    );
+    final res = await runCaptured(tools.ffmpegPath, [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      // -ss 를 -i 앞에 두면 키프레임 단위로 빠르게 건너뛴다.
+      '-ss', seek.toStringAsFixed(3),
+      '-i', spec.path,
+      '-frames:v', '1',
+      // 4K 를 그대로 디코딩하지 않도록 바로 줄인다.
+      '-vf', 'scale=$width:-2:flags=fast_bilinear',
+      '-q:v', '5',
+      outPath,
+    ], timeout: const Duration(seconds: 30));
 
     if (res.ok && f.existsSync() && f.lengthSync() > 0) return outPath;
 
     // 짧거나 깨진 영상은 첫 프레임으로 한 번 더 시도한다.
-    final retry = await runCaptured(
-      tools.ffmpegPath,
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-y',
-        '-i', spec.path,
-        '-frames:v', '1',
-        '-vf', 'scale=$width:-2:flags=fast_bilinear',
-        '-q:v', '5',
-        outPath,
-      ],
-      timeout: const Duration(seconds: 30),
-    );
+    final retry = await runCaptured(tools.ffmpegPath, [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-i',
+      spec.path,
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=$width:-2:flags=fast_bilinear',
+      '-q:v',
+      '5',
+      outPath,
+    ], timeout: const Duration(seconds: 30));
 
     if (retry.ok && f.existsSync() && f.lengthSync() > 0) return outPath;
     return null;
@@ -89,7 +87,9 @@ class Thumbnailer {
   static void prune({int keep = 200}) {
     try {
       final files = cacheDirectory().listSync().whereType<File>().toList()
-        ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+        ..sort(
+          (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+        );
       for (final f in files.skip(keep)) {
         try {
           f.deleteSync();

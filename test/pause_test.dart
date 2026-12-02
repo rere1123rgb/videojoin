@@ -66,6 +66,7 @@ void main() {
         () => job.progress > 0.01, const Duration(seconds: 60));
     expect(moved, isTrue, reason: '인코딩이 시작되지 않았다');
 
+    // --- 얼린다 ---
     state.pauseRunning();
     expect(state.isPaused, isTrue);
 
@@ -81,6 +82,7 @@ void main() {
     expect(state.hasUnfinishedWork, isTrue,
         reason: '멈춰 있어도 닫을 때 물어봐야 한다');
 
+    // --- 녹인다 ---
     state.resumeRunning();
     expect(state.isPaused, isFalse);
 
@@ -88,7 +90,7 @@ void main() {
         () => job.progress > frozenAt, const Duration(seconds: 60));
     expect(wentOn, isTrue, reason: '계속하기를 눌러도 진행되지 않았다');
 
-    // 얼렸다 녹인 것이 결과를 망치면 안 된다.
+    // 끝까지 가는지 확인한다 — 얼렸다 녹인 것이 결과를 망치면 안 된다.
     final finished =
         await waitUntil(() => job.isFinished, const Duration(minutes: 8));
     expect(finished, isTrue, reason: '제한 시간 안에 끝나지 않았다');

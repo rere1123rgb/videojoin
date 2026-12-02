@@ -24,8 +24,14 @@ import 'package:videojoin/engine/job_queue.dart';
 import 'package:videojoin/engine/transition_style.dart';
 import 'package:videojoin/state/app_state.dart';
 import 'package:videojoin/ui/editor/clip_editor_dialog.dart';
+import 'package:videojoin/ui/editor/editor_controller.dart';
+import 'package:videojoin/ui/editor/parts/editor_controls.dart';
+import 'package:videojoin/engine/frame_grabber.dart';
+import 'package:videojoin/engine/still_finder.dart';
 import 'package:videojoin/ui/home_screen.dart';
 import 'package:videojoin/ui/theme.dart';
+import 'package:videojoin/ui/update_dialog.dart';
+import 'package:videojoin/engine/updater.dart';
 
 final _outDir = Platform.environment['VJ_LAYOUT_DIR'];
 final _only = Platform.environment['VJ_LAYOUT_ONLY']; // 환경 이름 일부로 거르기
@@ -374,6 +380,71 @@ void main() {
     await _matrix(tester, '끝내기질문', () => full(tester), open: (t, s) async {
       // ignore: invalid_use_of_protected_member
       t.binding.handleRequestAppExit();
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('업데이트 팝업', (tester) async {
+    await _matrix(tester, '업데이트', () async {
+      late AppState s;
+      await tester.runAsync(() async {
+        s = await _base([]);
+        s.updateCheck = UpdateCheck.available;
+        s.updateManifest = UpdateManifest.parse('{"version":202612011545,'
+            '"date":"2026.12.01","note":"새로운 기능을 추가했습니다",'
+            '"app":{"url":"x","size":1,"sha256":"${'a' * 64}"},'
+            '"ffmpeg":{"url":"x","size":1,"sha256":"${'b' * 64}",'
+            '"id":"${'c' * 64}"}}');
+      });
+      return s;
+    }, open: (t, s) async {
+      final ctx = t.element(find.byType(HomeScreen));
+      // ignore: unawaited_futures
+      showUpdateDialog(ctx, s);
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('멈춘 장면 목록', (tester) async {
+    await _matrix(tester, '멈춘장면', () async {
+      late AppState s;
+      await tester.runAsync(() async => s = await _base(samples));
+      return s;
+    }, open: (t, s) async {
+      final c = ClipEditorController(
+        state: s,
+        clip: s.clips.first,
+        grabber: FrameGrabber(_tools),
+        createPlayer: false,
+        loadAudio: false,
+      );
+      // 12초짜리 샘플에 맞춘 가짜 측정값: 2~6초 멈춤, 8~12초 까만 화면.
+      c.stillSamples = [
+        for (var i = 0; i <= 24; i++)
+          StillSample(
+            i * 0.5,
+            (i >= 4 && i <= 12) || i >= 16 ? 0.2 : 20,
+            i >= 16 ? 5 : 120,
+          ),
+      ];
+      c.setStillMinSec(10);
+      c.stillMinSec = 3; // 샘플이 짧아 기준을 낮춘다(선택지에 없는 값)
+      final nav = t.state<NavigatorState>(find.byType(Navigator).first);
+      final ctx = t.element(find.byType(HomeScreen));
+      final scale = Dim.of(ctx).scale;
+      // ignore: unawaited_futures
+      nav.push(MaterialPageRoute<void>(
+        builder: (_) => UiScale(
+          factor: scale,
+          child: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, __) => EditorStillPanel(c),
+              ),
+            ),
+          ),
+        ),
+      ));
     });
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
 

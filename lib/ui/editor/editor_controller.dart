@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../engine/frame_grabber.dart';
+import '../../engine/still_finder.dart';
 import '../../engine/models.dart';
 import '../../player/audio_track.dart';
 import '../../player/clip_player.dart';
@@ -22,8 +23,9 @@ class _Snapshot {
 
 /// 영상 손보기 창의 화면 밖 상태와 동작 전부.
 ///
-/// 위젯 없이 시험할 수 있도록 [state]·[clip]·[grabber] 는 밖에서 받고, 재생기는
-/// [player] 로 바꾸거나 [createPlayer] 를 꺼서 없앨 수 있다.
+/// 화면(위젯)은 이 객체를 그리고 입력을 넘기기만 한다. 위젯 없이도 만들어
+/// 시험할 수 있도록 [state]·[clip]·[grabber] 는 밖에서 받고, 재생기는
+/// [player] 로 바꿔 끼우거나 [createPlayer] 를 꺼서 아예 없앨 수 있다.
 /// 소리 모양 읽기(ffmpeg)는 [loadAudio] 로 끈다.
 class ClipEditorController extends ChangeNotifier {
   /// 장면 띠의 칸 수.
@@ -56,9 +58,45 @@ class ClipEditorController extends ChangeNotifier {
   double? selB;
   double? dragStart;
 
+  // 재생
   ClipPlayer? _player;
   AudioTrack? audio;
   bool audioLoading = false;
+
+  // 멈춘 장면 찾기(editor_cut_actions.dart).
+  /// 같은 실행 안에서는 한 번 잰 값을 다시 쓴다(파일 키 → 잰 값).
+  static final Map<String, List<StillSample>> stillCache = {};
+
+  /// 장면 띠를 끌기 시작할 때 재생 중이었는지(editor_cut_actions.dart).
+  static final Expando<bool> dragWasPlaying = Expando();
+  List<StillSample>? stillSamples;
+  bool stillSearching = false;
+  double stillProgress = 0;
+
+  /// 이 길이 이상 멈춘 곳만 보여준다.
+  double stillMinSec = 30;
+  static const List<double> stillMinChoices = [10, 30, 300];
+
+  /// 목록에서 체크를 끈 구간(시작 시각). 찾으면 모두 체크된 상태로 시작한다.
+  final Set<double> stillUnchecked = {};
+  String get stillKey =>
+      '${spec.path}|${spec.fileSize}|${spec.fileModified.millisecondsSinceEpoch}';
+
+  /// 빨리 보기 단계. 미리 볼 때만 빨라진다(만들어지는 영상은 그대로).
+  static const List<double> speeds = [0.5, 1.0, 1.5, 2.0, 3.0];
+
+  /// 편집 창을 닫았다 열어도(다음·이전 영상 포함) 유지하되, 프로그램을 다시 켜면
+  /// 1배로 돌아온다. 끝나도 기억하면 다음에 켰을 때 빠른 줄 모르고 당황한다.
+  static double _sessionSpeed = 1.0;
+  double speed = _sessionSpeed;
+
+  /// 이 속도의 소리를 만드는 중(그동안은 소리 없이 빨리 본다).
+  bool speedAudioLoading = false;
+
+  /// 재생 중에 자리를 옮기면 잠깐 멈췄다가 이 타이머가 끝날 때 새 자리에서
+  /// 다시 튼다. 버튼을 연달아 누르거나 끄는 동안 매번 다시 띄우지 않으려고.
+  Timer? _resumeTimer;
+  static const Duration resumeDelay = Duration(milliseconds: 250);
 
   /// 재생이 멈춘 뒤 정지 장면이 준비될 때까지는 재생기의 마지막 화면을 둔다.
   /// 바로 정지 장면으로 바꾸면 한순간 옛 장면이 번쩍인다.
@@ -79,6 +117,7 @@ class ClipEditorController extends ChangeNotifier {
        rotation = clip.userRotation {
     final e = clip.edit;
     pos = e.keep.isNotEmpty ? e.keep.first.start : 0;
+    stillSamples = stillCache[stillKey];
     frame = clip.thumbnailPath;
     requestFrame(immediate: true);
     unawaited(_loadStrip());
@@ -97,7 +136,9 @@ class ClipEditorController extends ChangeNotifier {
   VideoSpec get spec => clip.spec;
   double get dur => spec.durationSec;
   bool get canTrim => dur >= kMinRangeSec * 2;
-  bool get playing => _player?.playing.value ?? false;
+
+  /// 재생 중(자리를 옮겨 다시 틀기를 기다리는 동안도 재생 중으로 본다).
+  bool get playing => (_player?.playing.value ?? false) || _resumeTimer != null;
   ClipPlayer? get player => _player;
   bool get canUndo => _undo.isNotEmpty;
   bool get disposed => _disposed;
@@ -143,8 +184,12 @@ class ClipEditorController extends ChangeNotifier {
     }
     _frameTimer?.cancel();
     _hintTimer?.cancel();
+    _resumeTimer?.cancel();
+    _holdTimer?.cancel();
     super.dispose();
   }
+
+  // --- 준비 ---
 
   void _loadAudio(ClipPlayer player) {
     audioLoading = true;
@@ -156,9 +201,16 @@ class ClipEditorController extends ChangeNotifier {
           audio = t;
           audioLoading = false;
           refresh();
-          // 소리를 읽는 동안 이미 재생을 눌렀으면 소리 없이 돌고 있다.
-          // 지금 자리에서 다시 틀어 소리를 붙인다.
-          if (t != null && player.playing.value) playFrom(pos);
+          // 꾹 눌러 2배로 감을 때 쓸 소리를 미리 만들어 둔다(몇 초).
+          if (t != null) _ensureSpeedAudio(2.0, quiet: speed != 2.0);
+          if (t != null && speed != 1.0) {
+            // 빨리 보기 중이면 그 속도의 소리를 만든 뒤에 붙인다.
+            _ensureSpeedAudio(speed);
+          } else if (t != null && player.playing.value) {
+            // 소리를 읽는 동안 이미 재생을 눌렀으면 소리 없이 돌고 있다.
+            // 지금 자리에서 다시 틀어 소리를 붙인다.
+            playFrom(pos);
+          }
         })
         .catchError((Object _) {
           if (_disposed) return;
@@ -175,9 +227,13 @@ class ClipEditorController extends ChangeNotifier {
     refresh();
   }
 
+  // --- 재생 ---
+
   void _onPlayerPosition() {
     final p = _player;
     if (p == null || !p.playing.value || _disposed) return;
+    // 자리를 옮겨 다시 틀기를 기다리는 동안 옛 재생의 위치로 되돌아가지 않게.
+    if (_resumeTimer != null) return;
     final v = p.position.value;
     if ((v - pos).abs() < 0.03) return;
     pos = v.clamp(0.0, dur);
@@ -186,7 +242,12 @@ class ClipEditorController extends ChangeNotifier {
 
   void _onPlayerState() {
     if (_disposed) return;
-    if (!playing) {
+    if (_player?.playing.value ?? false) {
+      // 다시 틀기 시작했으면 재생 화면을 보인다(멈춘 사이에 요청한 정지 장면이
+      // 늦게 도착해 재생 화면을 가리지 않게).
+      showPlayerFrame = true;
+    } else if (!playing) {
+      // 멈춘 자리의 선명한 장면을 가져온다.
       requestFrame(immediate: true);
     }
     refresh();
@@ -230,15 +291,144 @@ class ClipEditorController extends ChangeNotifier {
     };
     pos = from;
     showPlayerFrame = true;
+    // 멈춘 사이에 요청해 둔 정지 장면은 버린다. 늦게 도착하면 재생 화면 대신
+    // 그 사진이 계속 보인다(속도를 바꾼 직후 화면이 멈춘다).
+    _frameTimer?.cancel();
+    _frameReq++;
+    frameLoading = false;
     refresh();
     unawaited(
       p.play(
         from,
         untilSec: isLast ? null : piece.end,
-        muted: volume == VolumeLevel.mute,
+        // 5·10배로 훑을 때는 소리가 알아들을 수 없으니 끄고 키프레임만 푼다.
+        muted: volume == VolumeLevel.mute || (holding && holdSpeed >= 5),
         gain: volume.gain,
+        speed: holding ? holdSpeed : speed,
+        // 10배만 키프레임. 5배는 모든 장면을 풀고, 못 따라가면 재생기가
+        // 알아서 키프레임으로 내려간다.
+        keyOnly: holding && holdSpeed >= 10,
       ),
     );
+  }
+
+  // --- 꾹 눌러 훑기 ---
+  //
+  // 화면·◀▶ 버튼·방향키를 누르고 있는 동안 빠르게 훑는다. 처음 2배, 3초 뒤 5배,
+  // 10초 뒤 10배. 손을 떼면 원래대로(재생 중이었으면 원래 속도로 이어 재생,
+  // 멈춰 있었으면 그 자리에 멈춤). 뒤로는 키프레임 장면을 이어 보여준다.
+
+  int _holdDir = 0;
+  Timer? _holdTimer;
+  final Stopwatch _holdWatch = Stopwatch();
+  bool _holdWasPlaying = false;
+  bool _skimBusy = false;
+
+  /// 누르고 있는 동안의 배속(0 이면 누르고 있지 않다).
+  double holdSpeed = 0;
+
+  bool get holding => _holdDir != 0;
+
+  /// 앞(1)으로 훑는지 뒤(-1)로 훑는지. 0 이면 누르고 있지 않다.
+  int get holdDirection => _holdDir;
+
+  /// 누른 시간에 따른 배속.
+  static double holdSpeedFor(Duration held) {
+    if (held < const Duration(milliseconds: 2500)) return 2;
+    if (held < const Duration(seconds: 5)) return 5;
+    return 10;
+  }
+
+  /// 키로 시작한 훑기에서 그 키가 아직 눌려 있는지(다른 창으로 넘어가 손 뗌을
+  /// 못 받는 경우를 대비해 틱마다 확인한다).
+  bool Function()? _stillPressed;
+
+  void startHold(int dir, {bool Function()? stillPressed}) {
+    if (_holdDir != 0 || _disposed || dur <= 0 || dir == 0) return;
+    _stillPressed = stillPressed;
+    _holdWasPlaying = playing;
+    _resumeTimer?.cancel();
+    _resumeTimer = null;
+    _holdDir = dir > 0 ? 1 : -1;
+    _holdWatch
+      ..reset()
+      ..start();
+    holdSpeed = holdSpeedFor(Duration.zero);
+    if (_holdDir > 0) {
+      playFrom(pos);
+    } else {
+      _stopPlayer();
+      _skim();
+    }
+    _holdTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => _holdTick(),
+    );
+    refresh();
+  }
+
+  void _holdTick() {
+    if (_disposed || _holdDir == 0) return;
+    final pressed = _stillPressed;
+    if (pressed != null && !pressed()) {
+      endHold();
+      return;
+    }
+    final s = holdSpeedFor(_holdWatch.elapsed);
+    if (_holdDir > 0) {
+      if (s != holdSpeed) {
+        holdSpeed = s;
+        final p = _player;
+        if (p != null && p.playing.value) {
+          // 끊지 않고 새 배속으로 넘겨받는다(10배만 키프레임).
+          p.switchSpeed(s, keyOnly: s >= 10);
+        } else {
+          playFrom(pos);
+        }
+      }
+    } else {
+      holdSpeed = s;
+      // 0.25초마다 배속만큼 뒤로(2배면 0.5초, 10배면 2.5초).
+      final next = pos - s * 0.25;
+      pos = next < 0 ? 0 : next;
+      _skim();
+    }
+    refresh();
+  }
+
+  /// 뒤로 훑을 때 지금 자리의 키프레임 장면. 앞 장면이 나오기 전에는 새로
+  /// 요청하지 않는다(요청마다 앞 것을 버리면 느린 PC 에서 아무것도 안 보인다).
+  void _skim() {
+    if (_skimBusy || _disposed) return;
+    _skimBusy = true;
+    final at = pos;
+    grabber.frameAt(spec, at, width: 640, waitTurn: false, keyOnly: true).then((
+      path,
+    ) {
+      _skimBusy = false;
+      if (_disposed || _holdDir >= 0) return;
+      if (path != null) {
+        frame = path;
+        showPlayerFrame = false;
+        refresh();
+      }
+    });
+  }
+
+  void endHold() {
+    if (_holdDir == 0) return;
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _holdWatch.stop();
+    _holdDir = 0;
+    holdSpeed = 0;
+    if (_holdWasPlaying) {
+      playFrom(pos); // 원래 속도로
+    } else {
+      stop();
+      requestFrame(immediate: true);
+    }
+    refresh();
   }
 
   int? _nextKept(int after) {
@@ -249,13 +439,70 @@ class ClipEditorController extends ChangeNotifier {
   }
 
   void stop() {
+    _resumeTimer?.cancel();
+    _resumeTimer = null;
+    _stopPlayer();
+  }
+
+  void _stopPlayer() {
     final p = _player;
     if (p == null || !p.playing.value) return;
     p.onEnded = null;
     unawaited(p.stop());
   }
 
+  // --- 빨리 보기 ---
+
+  void setSpeed(double s) {
+    if (s == speed || !speeds.contains(s)) return;
+    speed = s;
+    _sessionSpeed = s;
+    if (s != 1.0) _ensureSpeedAudio(s);
+    // 재생 중이면 그 자리에서 새 속도로 이어 간다.
+    if (playing) {
+      _resumeTimer?.cancel();
+      _resumeTimer = null;
+      playFrom(pos);
+    }
+    refresh();
+  }
+
+  /// 곰플레이어처럼 C(빠르게)·X(느리게)·Z(1배).
+  void faster() {
+    final i = speeds.indexOf(speed);
+    if (i >= 0 && i < speeds.length - 1) setSpeed(speeds[i + 1]);
+  }
+
+  void slower() {
+    final i = speeds.indexOf(speed);
+    if (i > 0) setSpeed(speeds[i - 1]);
+  }
+
+  void normalSpeed() => setSpeed(1.0);
+
+  /// 이 속도의 소리를 만든다(음 높이 유지). 다 되면 재생 중일 때 다시 틀어 붙인다.
+  void _ensureSpeedAudio(double s, {bool quiet = false}) {
+    final p = _player;
+    final base = audio;
+    if (p == null || base == null || p.spedAudio.containsKey(s)) return;
+    if (!quiet) {
+      speedAudioLoading = true;
+      refresh();
+    }
+    AudioPrep(grabber.tools).prepareSpeed(base, s).then((t) {
+      if (_disposed) return;
+      if (t != null) p.spedAudio[s] = t;
+      // 다른 속도로 바꾼 사이에 끝났으면 지금 속도의 준비 상태를 따른다.
+      speedAudioLoading =
+          speed != 1.0 && !p.spedAudio.containsKey(speed) && audio != null;
+      if (t != null && speed == s && playing) playFrom(pos);
+      refresh();
+    });
+  }
+
   void togglePlay() => playing ? stop() : play();
+
+  // --- 장면 ---
 
   /// 끌고 있는 동안에는 매번 뽑지 않고 손이 멈추면 뽑는다.
   /// 늦게 도착한 옛 장면이 새 장면을 덮지 않도록 요청 번호로 거른다.
@@ -271,7 +518,8 @@ class ClipEditorController extends ChangeNotifier {
       frameLoading = false;
       if (path != null) {
         frame = path;
-        if (!playing) showPlayerFrame = false;
+        // 다시 틀기를 기다리는 동안에도 새 자리의 장면을 보여준다.
+        if (!(_player?.playing.value ?? false)) showPlayerFrame = false;
       }
       refresh();
     }
@@ -283,12 +531,22 @@ class ClipEditorController extends ChangeNotifier {
     }
   }
 
+  /// 자리를 옮긴다. 재생 중이었으면 잠깐 멈췄다가 새 자리에서 이어서 튼다
+  /// (멈춘 동안 새 자리의 장면을 보여준다). 연달아 옮기면 마지막 자리에서 한 번만.
   void seek(double t, {bool immediate = false}) {
-    stop();
+    final wasPlaying = playing;
+    _stopPlayer();
     final max = dur <= 0 ? 0.0 : dur - 0.05;
     pos = t.clamp(0.0, max < 0 ? 0.0 : max);
     refresh();
     requestFrame(immediate: immediate);
+    if (wasPlaying) {
+      _resumeTimer?.cancel();
+      _resumeTimer = Timer(resumeDelay, () {
+        _resumeTimer = null;
+        if (!_disposed) playFrom(pos);
+      });
+    }
   }
 
   void showHint(String msg) {
@@ -301,6 +559,8 @@ class ClipEditorController extends ChangeNotifier {
       refresh();
     });
   }
+
+  // --- 되돌리기 ---
 
   /// 되돌리기용으로 지금 상태를 찍어 둔다. 바꾸기 직전에 부른다.
   void remember() {
@@ -332,6 +592,8 @@ class ClipEditorController extends ChangeNotifier {
     refresh();
   }
 
+  // --- 소리·밝기·회전 ---
+
   void setVolume(VolumeLevel v) {
     if (volume == v) return;
     stop();
@@ -352,6 +614,8 @@ class ClipEditorController extends ChangeNotifier {
     rotation = (rotation + degrees) % 360;
     refresh();
   }
+
+  // --- 적용 ---
 
   /// 고른 내용을 영상에 저장한다. 전부 뺀 상태면 안내만 하고 false.
   /// 창을 닫는 일은 부른 쪽이 한다.

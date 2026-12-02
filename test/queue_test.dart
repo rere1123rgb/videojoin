@@ -1,6 +1,8 @@
 // 대기열 동작 검증.
 //
-// UI 대신 실제 ffmpeg 을 돌려 대기열 로직을 검증한다.
+// UI 를 마우스로 자동 클릭해서 확인하는 방법은 위험하다 —
+// 실수로 엉뚱한 버튼("컴퓨터 끄기")을 누를 수 있다.
+// 그래서 대기열 로직은 여기서 실제 ffmpeg 을 돌려 가며 검증한다.
 //
 //   flutter test test/queue_test.dart
 
@@ -41,6 +43,7 @@ void main() {
     // 이 테스트는 이름을 직접 지정해 순서를 확인하므로 자동 이름을 끈다.
     await state.setAutoNaming(false);
 
+    // --- 1번 작업 ---
     await state.addPaths([
       p.join(testdata, 'same_a.mp4'),
       p.join(testdata, 'same_b.mp4'),
@@ -56,7 +59,7 @@ void main() {
     expect(state.clips, isEmpty, reason: '넣은 뒤 목록이 비워져야 한다');
     expect(state.queue.length, 1);
 
-    // 2번 작업: 1번이 끝나기를 기다리지 않고 바로 추가한다
+    // --- 2번 작업: 1번이 끝나기를 기다리지 않고 바로 추가한다 ---
     await state.addPaths([
       p.join(testdata, 'same_c.mp4'),
       p.join(testdata, 'ntsc_2997.mp4'),
@@ -73,6 +76,7 @@ void main() {
     expect(running, lessThanOrEqualTo(1),
         reason: '동시에 두 개를 처리하면 안 된다');
 
+    // --- 둘 다 끝날 때까지 기다린다 ---
     final deadline = DateTime.now().add(const Duration(minutes: 5));
     while (DateTime.now().isBefore(deadline)) {
       if (state.queue.every((j) => j.isFinished)) break;

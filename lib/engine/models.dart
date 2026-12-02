@@ -6,34 +6,56 @@ import 'rational.dart';
 
 /// 지원하는 입력 확장자.
 const kSupportedExtensions = <String>{
-  '.mp4', '.avi', '.mov', '.mkv', '.wmv', '.m4v', '.mpg', '.mpeg',
-  '.mts', '.m2ts', '.ts', '.flv', '.webm', '.3gp', '.vob', '.asf', '.divx',
+  '.mp4',
+  '.avi',
+  '.mov',
+  '.mkv',
+  '.wmv',
+  '.m4v',
+  '.mpg',
+  '.mpeg',
+  '.mts',
+  '.m2ts',
+  '.ts',
+  '.flv',
+  '.webm',
+  '.3gp',
+  '.vob',
+  '.asf',
+  '.divx',
 };
 
 bool isVideoFile(String path) =>
     kSupportedExtensions.contains(p.extension(path).toLowerCase());
 
 /// ffprobe 로 읽어낸 영상 한 개의 실측 스펙.
+///
+/// 여기 담긴 값은 전부 "원본이 실제로 어떤가"에 대한 답이다.
+/// UI 에서 각 선택지 옆에 원본 실측값을 병기할 때 이걸 그대로 쓴다.
 class VideoSpec {
   final String path;
   final int fileSize;
   final DateTime fileModified;
 
-  /// 파일 생성 시각 (Windows 에서 Dart 의 FileStat.changed 는 creation time 이다).
+  /// Windows 에서 파일이 만들어진 시각. Dart 의 FileStat.changed 가
+  /// Windows 에서는 creation time 으로 매핑된다.
   final DateTime fileCreated;
 
-  /// 컨테이너에 박힌 촬영 시각. 메신저로 전달된 파일에는 없다.
+  /// 컨테이너에 박힌 촬영 시각. 카카오톡 등으로 전달된 파일은 이게 없다.
   final DateTime? metaCreationTime;
 
   final bool ok;
   final String? errorMessage;
 
-  /// 회전 메타데이터를 적용하기 *전* 의 값 (ffprobe 원값).
+  // --- 비디오 ---
+  /// 회전 메타데이터를 적용하기 *전* 의 값. ffprobe 가 주는 원값.
   final int rawWidth;
   final int rawHeight;
 
-  /// 컨테이너 회전 메타데이터 (0/90/180/270). 세로 촬영 폰 영상은 raw 가 1920×1080 이고
-  /// rotation 이 90 이다. ffmpeg 은 기본으로 자동 적용(autorotate)한다.
+  /// 컨테이너 회전 메타데이터 (0/90/180/270).
+  /// 세로로 찍은 폰 영상은 rawWidth×rawHeight 가 1920×1080 인데
+  /// rotation 이 90 이라서 실제로는 1080×1920 으로 보인다.
+  /// ffmpeg 은 기본적으로 이걸 자동 적용(autorotate)한다.
   final int containerRotation;
 
   final Rational frameRate; // avg_frame_rate 기준
@@ -45,15 +67,19 @@ class VideoSpec {
   final int? videoStreamBitrate;
   final int? formatBitrate;
 
-  /// 픽셀 종횡비(SAR). 옛 DV/DVD 영상은 아나모픽이라 1:1 이 아니다
-  /// (720×480, SAR 32:27 은 약 854×480). 무시하면 그 구간만 찌그러진다.
+  /// 픽셀 종횡비(Sample Aspect Ratio). 보통 1:1 이지만 옛날 DV/DVD 영상은
+  /// 아나모픽이라 1이 아니다. 예를 들어 720×480 에 SAR 32:27 이면
+  /// 실제로는 16:9(약 854×480)로 보여야 한다.
+  /// 이걸 무시하면 그 구간만 가로로 찌그러진 채 이어붙는다.
   final int sarNum;
   final int sarDen;
 
+  // --- 색공간 (HDR 판정용) ---
   final String? colorTransfer;
   final String? colorPrimaries;
   final String? colorSpace;
 
+  // --- 오디오 ---
   final bool hasAudio;
   final String? audioCodec;
   final int? audioSampleRate;
@@ -101,7 +127,7 @@ class VideoSpec {
       created = st.changed;
       size = st.size;
     } on Object {
-      // 파일을 못 읽으면 기본값을 쓴다.
+      // 파일 자체를 못 읽는 경우도 있다. 기본값으로 둔다.
     }
     return VideoSpec(
       path: path,
@@ -117,21 +143,25 @@ class VideoSpec {
 
   bool get _rotSwaps => containerRotation == 90 || containerRotation == 270;
 
+  /// 픽셀이 정사각형이 아닌가.
   bool get hasNonSquarePixels => sarNum != sarDen && sarNum > 0 && sarDen > 0;
 
+  /// SAR 을 반영해 정사각 픽셀로 폈을 때의 가로 크기.
   int get _squaredWidth {
     if (!hasNonSquarePixels) return rawWidth;
     final w = (rawWidth * sarNum / sarDen).round();
     return w.isEven ? w : w + 1;
   }
 
-  /// 회전과 SAR 을 모두 적용한 화면 표시 크기. UI 와 Planner 는 항상 이 값을 기준으로 한다.
+  /// 회전 메타데이터와 픽셀 종횡비를 모두 적용한, 실제로 화면에 보이는 크기.
+  /// UI 와 Planner 는 항상 이 값을 기준으로 판단해야 한다.
   int get displayWidth => _rotSwaps ? rawHeight : _squaredWidth;
   int get displayHeight => _rotSwaps ? _squaredWidth : rawHeight;
 
   bool get isPortrait => displayHeight > displayWidth;
 
-  /// HDR 은 톤매핑 없이 SDR 로 인코딩하면 색이 빠져 뿌옇게 나온다.
+  /// HDR 영상인가.
+  /// 톤매핑 없이 SDR 로 인코딩하면 색이 빠져서 뿌옇게 나온다.
   bool get isHdr {
     final t = colorTransfer;
     return t == 'smpte2084' || t == 'arib-std-b67';
@@ -143,7 +173,9 @@ class VideoSpec {
     return '';
   }
 
-  /// 영상 트랙 비트레이트(bps) 추정. 스트림 값이 없으면 컨테이너 전체에서 오디오 몫을 뺀다.
+  /// 영상 트랙의 비트레이트(bps) 추정.
+  /// 스트림에 명시돼 있으면 그걸 쓰고, 없으면 컨테이너 전체에서
+  /// 오디오 몫을 빼서 역산한다.
   int get estimatedVideoBitrate {
     if (videoStreamBitrate != null && videoStreamBitrate! > 0) {
       return videoStreamBitrate!;
@@ -161,7 +193,7 @@ class VideoSpec {
     return 0;
   }
 
-  /// 컨테이너 전체 비트레이트(bps).
+  /// 컨테이너 전체 비트레이트(bps). 예상 용량 비교용.
   int get totalBitrate {
     if (formatBitrate != null && formatBitrate! > 0) return formatBitrate!;
     if (durationSec > 0.1 && fileSize > 0) {
@@ -170,25 +202,29 @@ class VideoSpec {
     return 0;
   }
 
-  /// "만든 날짜" 정렬 기준. 촬영 메타데이터가 없으면 파일 생성일로 폴백한다.
+  /// "만든 날짜" 정렬 기준값.
+  /// 촬영 메타데이터가 있으면 그걸 쓰고, 없으면(카카오톡 전달본 등)
+  /// 파일이 만들어진 날짜로 폴백한다.
   DateTime get createdDate => metaCreationTime ?? fileCreated;
 
-  /// 파일 생성일로 폴백했는지.
+  /// 메타데이터가 아니라 파일 생성일로 폴백했는지.
+  /// UI 에서 "(파일 기준)" 같은 표시를 붙일 때 쓴다.
   bool get createdDateIsFallback => metaCreationTime == null;
 
-  /// 무손실 이어붙이기 가능 여부 비교 키. 하나라도 다르면 불가능하다.
+  /// 재인코딩 없이 이어붙일 수 있는지 판단할 때 쓰는 비교 키.
+  /// 여기 들어간 값이 하나라도 다르면 무손실 이어붙이기가 불가능하다.
   String get concatCompatKey => [
-        videoCodec,
-        displayWidth,
-        displayHeight,
-        pixFmt,
-        '$sarNum:$sarDen',
-        frameRate.reduced().toFFmpegArg(),
-        hasAudio ? (audioCodec ?? '') : 'noaudio',
-        audioSampleRate ?? 0,
-        audioChannels ?? 0,
-        colorTransfer ?? '',
-      ].join('|');
+    videoCodec,
+    displayWidth,
+    displayHeight,
+    pixFmt,
+    '$sarNum:$sarDen',
+    frameRate.reduced().toFFmpegArg(),
+    hasAudio ? (audioCodec ?? '') : 'noaudio',
+    audioSampleRate ?? 0,
+    audioChannels ?? 0,
+    colorTransfer ?? '',
+  ].join('|');
 }
 
 /// 영상 안의 한 구간(초).
@@ -225,7 +261,7 @@ class TimeRange {
   String toString() => 'TimeRange($start, $end)';
 }
 
-/// 소리 크기 단계.
+/// 소리 크기 단계. 슬라이더 대신 이름 붙은 몇 단계만 준다.
 enum VolumeLevel {
   mute('소리 끄기', 0.0),
   low('작게', 0.5),
@@ -238,7 +274,8 @@ enum VolumeLevel {
   const VolumeLevel(this.label, this.gain);
 }
 
-/// 밝기 단계. brightness 는 검은색까지 떠서 뿌옇게 되므로 중간 밝기만 올리는 감마를 쓴다.
+/// 밝기 단계. 감마를 바꾼다 — 밝기(brightness)를 올리면 검은색까지 떠서
+/// 뿌옇게 되지만, 감마는 중간 밝기만 끌어올려서 어두운 실내 영상이 자연스럽게 산다.
 enum BrightnessLevel {
   darker('어둡게', 0.8),
   normal('원래대로', 1.0),
@@ -250,9 +287,10 @@ enum BrightnessLevel {
   const BrightnessLevel(this.label, this.gamma);
 }
 
-/// 영상 한 개에 대한 편집. 값 객체라 바꿀 때는 새로 만든다.
+/// 사용자가 영상 한 개에 한 편집. 값 객체라 바꿀 때는 새로 만든다.
 class ClipEdit {
   /// 남길 구간들(시간순, 겹치지 않음). 비어 있으면 영상 전체를 쓴다.
+  /// 앞뒤 자르기와 중간 잘라내기가 모두 이 하나로 표현된다.
   final List<TimeRange> keep;
   final VolumeLevel volume;
   final BrightnessLevel brightness;
@@ -276,28 +314,28 @@ class ClipEdit {
     List<TimeRange>? keep,
     VolumeLevel? volume,
     BrightnessLevel? brightness,
-  }) =>
-      ClipEdit(
-        keep: keep ?? this.keep,
-        volume: volume ?? this.volume,
-        brightness: brightness ?? this.brightness,
-      );
+  }) => ClipEdit(
+    keep: keep ?? this.keep,
+    volume: volume ?? this.volume,
+    brightness: brightness ?? this.brightness,
+  );
 
-  /// 작업 폴더 이름(이어하기 판정)에 들어가는 문자열. 빠진 값이 있으면 편집을 바꿔도 옛 조각을 재사용한다.
+  /// 작업 폴더 이름(이어하기 판정)에 들어가는 문자열.
+  /// 여기 빠진 값이 있으면 자르기를 바꾼 뒤에도 예전 조각을 재사용한다.
   String get signature => [
-        for (final r in keep)
-          '${r.start.toStringAsFixed(3)}-${r.end.toStringAsFixed(3)}',
-        volume.name,
-        brightness.name,
-      ].join(',');
+    for (final r in keep)
+      '${r.start.toStringAsFixed(3)}-${r.end.toStringAsFixed(3)}',
+    volume.name,
+    brightness.name,
+  ].join(',');
 
   Map<String, dynamic> toJson() => {
-        if (keep.isNotEmpty) 'keep': [for (final r in keep) r.toJson()],
-        if (volume != VolumeLevel.normal) 'volume': volume.name,
-        if (brightness != BrightnessLevel.normal) 'brightness': brightness.name,
-      };
+    if (keep.isNotEmpty) 'keep': [for (final r in keep) r.toJson()],
+    if (volume != VolumeLevel.normal) 'volume': volume.name,
+    if (brightness != BrightnessLevel.normal) 'brightness': brightness.name,
+  };
 
-  /// 편집 정보가 없거나 깨진 값은 편집 없음으로 읽는다.
+  /// 옛 파일(편집 정보 없음)이나 깨진 값은 편집 없음으로 읽는다.
   static ClipEdit fromJson(Object? o) {
     if (o is! Map) return none;
     final keep = <TimeRange>[];
@@ -310,11 +348,14 @@ class ClipEdit {
     }
     return ClipEdit(
       keep: normalizeRanges(keep),
-      volume: VolumeLevel.values.firstWhere((v) => v.name == o['volume'],
-          orElse: () => VolumeLevel.normal),
+      volume: VolumeLevel.values.firstWhere(
+        (v) => v.name == o['volume'],
+        orElse: () => VolumeLevel.normal,
+      ),
       brightness: BrightnessLevel.values.firstWhere(
-          (v) => v.name == o['brightness'],
-          orElse: () => BrightnessLevel.normal),
+        (v) => v.name == o['brightness'],
+        orElse: () => BrightnessLevel.normal,
+      ),
     );
   }
 
@@ -337,10 +378,12 @@ bool _sameRanges(List<TimeRange> a, List<TimeRange> b) {
   return true;
 }
 
-/// 이보다 짧은 조각은 버린다. 인코더에 따라 프레임이 하나도 안 나와 이어붙이기가 깨진다.
+/// 너무 짧은 조각은 버린다. 0.3초짜리 조각은 눈에 보이지도 않고
+/// 인코더에 따라 프레임이 하나도 안 나와 이어붙이기가 깨진다.
 const double kMinRangeSec = 0.5;
 
-/// 시간순 정렬 후 겹치거나 맞닿은 구간은 합치고, 너무 짧은 구간은 버린다.
+/// 구간들을 시간순으로 정렬하고, 겹치거나 맞닿은 것은 합치고,
+/// 너무 짧은 것은 버린다.
 List<TimeRange> normalizeRanges(List<TimeRange> input, {double? duration}) {
   final rs = <TimeRange>[];
   for (final r in input) {
@@ -362,14 +405,18 @@ List<TimeRange> normalizeRanges(List<TimeRange> input, {double? duration}) {
   return merged.where((r) => r.length >= kMinRangeSec).toList();
 }
 
-/// 목록에 올라간 클립 한 개. 실측 스펙 + 사용자 설정.
+/// 목록에 올라간 클립 한 개. 실측 스펙 + 사용자가 손댄 설정.
 class ClipItem {
   final String id;
   final VideoSpec spec;
 
-  /// 사용자가 추가로 지정한 회전(0/90/180/270). 컨테이너 회전이 적용된 **화면 기준** 시계방향이다.
+  /// 사용자가 추가로 지정한 회전. 0/90/180/270.
+  /// **화면에 보이는 상태 기준**으로 시계방향 회전이다.
+  /// (컨테이너 회전 메타데이터가 이미 적용된 뒤에 추가로 도는 것)
+  /// 바디캠이 뒤집혀 저장된 경우 180 을 준다.
   int userRotation;
 
+  /// 자르기·소리·밝기 편집.
   ClipEdit edit;
 
   String? thumbnailPath;
@@ -382,20 +429,21 @@ class ClipItem {
     this.thumbnailPath,
   });
 
+  /// 실제로 쓰는 구간들. 자르지 않았으면 영상 전체 하나.
   List<TimeRange> get ranges =>
       edit.keep.isEmpty ? [TimeRange(0, spec.durationSec)] : edit.keep;
 
-  /// 결과물에 들어가는 길이. 진행률·남은 시간·예상 용량의 기준이다.
-  double get effectiveDuration =>
-      edit.keep.isEmpty
-          ? spec.durationSec
-          : edit.keep.fold<double>(0, (s, r) => s + r.length);
+  /// 결과물에 들어가는 길이. 진행률·남은 시간·예상 용량은 모두 이 값으로 낸다.
+  double get effectiveDuration => edit.keep.isEmpty
+      ? spec.durationSec
+      : edit.keep.fold<double>(0, (s, r) => s + r.length);
 
+  /// 다시 만들어야만 반영되는 손질이 있는가(회전 포함).
   bool get needsReencode => userRotation != 0 || !edit.isDefault;
 
   bool get _userRotSwaps => userRotation == 90 || userRotation == 270;
 
-  /// 사용자 회전까지 반영한 최종 크기.
+  /// 사용자 회전까지 반영한 최종 크기. 시퀀스 규격을 정할 때 이 값을 본다.
   int get finalWidth => _userRotSwaps ? spec.displayHeight : spec.displayWidth;
   int get finalHeight => _userRotSwaps ? spec.displayWidth : spec.displayHeight;
 
@@ -408,21 +456,21 @@ class ClipItem {
     int? userRotation,
     ClipEdit? edit,
     String? thumbnailPath,
-  }) =>
-      ClipItem(
-        id: id ?? this.id,
-        spec: spec,
-        userRotation: userRotation ?? this.userRotation,
-        edit: edit ?? this.edit,
-        thumbnailPath: thumbnailPath ?? this.thumbnailPath,
-      );
+  }) => ClipItem(
+    id: id ?? this.id,
+    spec: spec,
+    userRotation: userRotation ?? this.userRotation,
+    edit: edit ?? this.edit,
+    thumbnailPath: thumbnailPath ?? this.thumbnailPath,
+  );
 }
 
 /// 목록 정렬 기준.
 enum SortMode {
   name('이름'),
 
-  /// 파일명 속 숫자의 어느 자리가 상위 키인지 추론해 정렬한다. [detectNameKeyOrder] 참고.
+  /// 파일명 속 숫자의 어느 자리가 상위 키인지 스스로 알아내서 정렬한다.
+  /// [detectNameKeyOrder] 참고.
   nameSmart('이름 (자동)'),
 
   createdDate('만든 날짜'),
@@ -433,7 +481,11 @@ enum SortMode {
   const SortMode(this.label);
 }
 
-/// 파일명 자연 정렬. 단순 문자열 비교면 "영상10.mp4" 가 "영상2.mp4" 앞에 오므로 숫자는 숫자로 비교한다.
+/// 파일명 자연 정렬.
+///
+/// 단순 문자열 비교를 쓰면 "영상10.mp4" 가 "영상2.mp4" 보다 앞에 온다.
+/// 촬영 순서대로 번호를 매긴 파일을 넣었는데 순서가 뒤죽박죽이면
+/// 사용자는 프로그램이 고장난 걸로 받아들인다. 숫자는 숫자로 비교한다.
 int naturalCompare(String a, String b) {
   final la = a.toLowerCase();
   final lb = b.toLowerCase();
@@ -447,10 +499,14 @@ int naturalCompare(String a, String b) {
 
     if (aDigit && bDigit) {
       int si = i, sj = j;
-      while (i < la.length && la.codeUnitAt(i) >= 0x30 && la.codeUnitAt(i) <= 0x39) {
+      while (i < la.length &&
+          la.codeUnitAt(i) >= 0x30 &&
+          la.codeUnitAt(i) <= 0x39) {
         i++;
       }
-      while (j < lb.length && lb.codeUnitAt(j) >= 0x30 && lb.codeUnitAt(j) <= 0x39) {
+      while (j < lb.length &&
+          lb.codeUnitAt(j) >= 0x30 &&
+          lb.codeUnitAt(j) <= 0x39) {
         j++;
       }
       final na = la.substring(si, i).replaceFirst(RegExp(r'^0+(?=\d)'), '');
@@ -467,7 +523,9 @@ int naturalCompare(String a, String b) {
   return (la.length - i) - (lb.length - j);
 }
 
-/// 파일명에서 "어느 자리가 상위 키인가"를 추론한 결과.
+// --- 파일명 속 숫자의 자리 우선순위 추론 ------------------------------------
+
+/// 카메라가 만든 파일명에서 "어느 자리가 상위 키인가"를 알아낸 결과.
 ///
 /// 뒤에서 [tailDigits] 자리를 먼저 비교하고, 그 다음 앞부분을 비교한다.
 /// [tailDigits] 가 0 이면 평범한 자연 정렬과 같다.
@@ -484,39 +542,59 @@ class NameKeyOrder {
 
   bool get isPlain => tailDigits <= 0 || tailDigits >= digits;
 
-  static const NameKeyOrder plain =
-      NameKeyOrder(groupIndex: -1, digits: 0, tailDigits: 0);
+  static const NameKeyOrder plain = NameKeyOrder(
+    groupIndex: -1,
+    digits: 0,
+    tailDigits: 0,
+  );
 }
 
 final RegExp _digitRun = RegExp(r'\d+');
 
-/// 파일명 목록을 보고, 숫자의 뒷자리가 실제로는 상위 키인지 추론한다.
+/// 파일명 목록을 보고, 숫자의 뒷자리가 실제로는 상위 키인지 알아낸다.
 ///
-/// 어떤 카메라는 `E-10463, E-20463, E-30463, E-10464 ...` 처럼 앞 두 자리를 순번,
-/// 뒤 세 자리를 날짜로 쓴다. 숫자 전체로 비교하면 날짜가 뒤섞인다.
+/// 어떤 카메라는 이런 규칙으로 이름을 만든다.
 ///
-/// 입력 순서에 의존하지 않는다 (탐색기가 이름순으로 넘겨주기도 한다). 숫자를 앞/뒤로
-/// 자를 수 있는 모든 지점을 시도해 **평범한 정렬과 결과가 달라지는 첫 분할**을 채택한다.
-/// IMG_0001, IMG_0002 같은 단순 증가 이름은 어디서 잘라도 같아 걸러진다.
+///     E-10463, E-20463, E-30463, E-10464, E-20464, E-30464
+///          ^^  ^^^
+///          |   └── 날짜 (진짜 상위 키)
+///          └────── 그날의 순번
 ///
-/// 어느 쪽이 맞는지는 파일명만으로 확정할 수 없으므로 후보만 고르고 최종 판단은 사용자가 한다.
+/// 사람이 보기엔 날짜별로 묶여야 하는데, 숫자 전체(10463)를 하나로 보면
+/// 10463 < 10464 < 20463 이 되어 날짜가 뒤섞인다.
+///
+/// ## 입력 순서에 기대면 안 된다
+/// 처음에는 "파일을 훑으며 각 자릿수가 몇 번 바뀌는지" 세어 판단했는데,
+/// 그 방법은 **넘어온 순서가 이미 촬영순일 때만** 맞는다. 실제로는 탐색기가
+/// 이름순으로 정렬해 넘겨주므로(E-10463, E-10464, E-10465, E-20463 ...)
+/// 변화 패턴이 정반대로 나와 감지에 실패했다.
+///
+/// 그래서 순서와 무관한 방법을 쓴다. **숫자를 앞/뒤로 잘라볼 수 있는 모든
+/// 지점을 시도해 보고, 평범한 정렬과 결과가 달라지는 첫 분할을 채택한다.**
+/// 순번이 그냥 증가하는 평범한 파일명(IMG_0001, IMG_0002 ...)은 어디서 잘라도
+/// 결과가 같으므로 자연히 걸러진다.
+///
+/// 어느 쪽이 맞는지는 파일명만으로 확정할 수 없다. 그래서 이 함수는 후보를
+/// 고를 뿐이고, 최종 판단은 사용자가 두 순서를 눈으로 보고 내린다.
 NameKeyOrder detectNameKeyOrder(List<String> fileNames) {
   if (fileNames.length < 4) return NameKeyOrder.plain;
 
-  // 분할 후보마다 전체를 정렬하므로 많으면 앞부분 표본만 쓴다.
-  final sample =
-      fileNames.length > 80 ? fileNames.sublist(0, 80) : fileNames;
+  // 파일이 아주 많으면 앞부분 표본만으로 판단한다. 분할 후보마다 전체를
+  // 정렬해 보는 비용이 커지기 때문이다.
+  final sample = fileNames.length > 80 ? fileNames.sublist(0, 80) : fileNames;
 
+  // 확장자를 떼고 숫자 덩어리만 뽑는다.
   final rows = <List<String>>[];
   for (final name in sample) {
-    final stem =
-        name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+    final stem = name.contains('.')
+        ? name.substring(0, name.lastIndexOf('.'))
+        : name;
     final runs = _digitRun.allMatches(stem).map((m) => m.group(0)!).toList();
     if (runs.isEmpty) return NameKeyOrder.plain;
     rows.add(runs);
   }
 
-  // 모든 파일의 숫자 덩어리 개수가 같아야 비교가 성립한다.
+  // 모든 파일이 같은 개수의 숫자 덩어리를 가져야 비교가 성립한다.
   final groupCount = rows.first.length;
   if (rows.any((r) => r.length != groupCount)) return NameKeyOrder.plain;
 
@@ -525,14 +603,16 @@ NameKeyOrder detectNameKeyOrder(List<String> fileNames) {
   for (var g = 0; g < groupCount; g++) {
     final col = rows.map((r) => r[g]).toList();
 
+    // 자릿수가 제각각이면 자리 단위로 자르는 게 의미 없다.
     final len = col.first.length;
     if (len < 2 || col.any((s) => s.length != len)) continue;
 
+    // 이 덩어리가 파일마다 다른가? 전부 같으면 키가 될 수 없다.
     if (col.toSet().length < 2) continue;
 
+    // 뒤에서 1자리부터 차례로 잘라 본다.
     for (var tail = 1; tail < len; tail++) {
-      final order =
-          NameKeyOrder(groupIndex: g, digits: len, tailDigits: tail);
+      final order = NameKeyOrder(groupIndex: g, digits: len, tailDigits: tail);
       final smartSorted = [...sample]
         ..sort((a, b) => smartNameCompare(a, b, order));
       if (!_sameOrder(plainSorted, smartSorted)) return order;
@@ -550,6 +630,7 @@ bool _sameOrder(List<String> a, List<String> b) {
   return true;
 }
 
+/// [order] 가 가리키는 자리를 상위 키로 삼아 비교한다.
 int smartNameCompare(String a, String b, NameKeyOrder order) {
   if (order.isPlain) return naturalCompare(a, b);
 
@@ -557,6 +638,7 @@ int smartNameCompare(String a, String b, NameKeyOrder order) {
   final kb = _keyOf(b, order);
   if (ka == null || kb == null) return naturalCompare(a, b);
 
+  // 뒷자리(상위 키) 먼저, 그 다음 앞자리.
   final t = ka.tail.compareTo(kb.tail);
   if (t != 0) return t;
   final h = ka.head.compareTo(kb.head);
@@ -565,8 +647,9 @@ int smartNameCompare(String a, String b, NameKeyOrder order) {
 }
 
 ({String head, String tail})? _keyOf(String name, NameKeyOrder order) {
-  final stem =
-      name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+  final stem = name.contains('.')
+      ? name.substring(0, name.lastIndexOf('.'))
+      : name;
   final runs = _digitRun.allMatches(stem).map((m) => m.group(0)!).toList();
   if (order.groupIndex >= runs.length) return null;
   final s = runs[order.groupIndex];
@@ -581,7 +664,8 @@ void sortClips(
   bool descending = false,
   NameKeyOrder? nameKeyOrder,
 }) {
-  final order = nameKeyOrder ??
+  final order =
+      nameKeyOrder ??
       (mode == SortMode.nameSmart
           ? detectNameKeyOrder(clips.map((c) => c.spec.fileName).toList())
           : NameKeyOrder.plain);
@@ -604,13 +688,16 @@ void sortClips(
   clips.sort((a, b) => descending ? cmp(b, a) : cmp(a, b));
 }
 
+// --- 사람이 읽는 포맷터 -------------------------------------------------
+
 String formatDuration(double seconds) {
   if (seconds <= 0) return '0:00';
   final total = seconds.round();
   final h = total ~/ 3600;
   final m = (total % 3600) ~/ 60;
   final s = total % 60;
-  if (h > 0) return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  if (h > 0)
+    return '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   return '$m:${s.toString().padLeft(2, '0')}';
 }
 
@@ -635,7 +722,7 @@ String formatBytes(int bytes) {
   return '${(bytes / mb).toStringAsFixed(0)} MB';
 }
 
-/// 10Mbps 미만은 소수 1자리까지.
+/// 비트레이트를 Mbps 로. 10Mbps 미만은 소수 1자리까지.
 String formatBitrate(int bps) {
   if (bps <= 0) return '-';
   final mbps = bps / 1000000;
@@ -644,7 +731,7 @@ String formatBitrate(int bps) {
   return '${(bps / 1000).round()} kbps';
 }
 
-/// 해상도 통칭 (Full HD, 4K 등).
+/// 해상도에 붙는 통칭. 사용자가 아는 단어로.
 String resolutionNickname(int w, int h) {
   final long = w > h ? w : h;
   final short = w > h ? h : w;

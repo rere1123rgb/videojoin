@@ -42,12 +42,14 @@ extension AppStateWorker on AppState {
         ),
     ];
 
-    queue.add(QueuedJob(
-      id: 'q${_jobSeq++}',
-      clips: snapshot,
-      settings: settings,
-      plan: pl,
-    ));
+    queue.add(
+      QueuedJob(
+        id: 'q${_jobSeq++}',
+        clips: snapshot,
+        settings: settings,
+        plan: pl,
+      ),
+    );
 
     clearAll();
     notifyListeners();
@@ -121,49 +123,55 @@ extension AppStateWorker on AppState {
 
     final completer = Completer<void>();
 
-    _sub = exec.run(job.clips, job.settings).listen((prog) {
-      job.progress = prog.progress;
-      job.currentFile = prog.currentFile;
-      job.stageLabel = prog.stage.label;
-      job.fileIndex = prog.fileIndex;
-      job.fileCount = prog.fileCount;
-      job.remaining = prog.remaining;
-      if (prog.estimatedBytes != null) job.actualBytes = prog.estimatedBytes;
+    _sub = exec
+        .run(job.clips, job.settings)
+        .listen(
+          (prog) {
+            job.progress = prog.progress;
+            job.currentFile = prog.currentFile;
+            job.stageLabel = prog.stage.label;
+            job.fileIndex = prog.fileIndex;
+            job.fileCount = prog.fileCount;
+            job.remaining = prog.remaining;
+            if (prog.estimatedBytes != null)
+              job.actualBytes = prog.estimatedBytes;
 
-      switch (prog.stage) {
-        case JobStage.done:
-          job.status = QueuedStatus.done;
-          job.progress = 1;
-          job.resultPath = prog.outputPath;
-          try {
-            final f = File(prog.outputPath!);
-            if (f.existsSync()) job.actualBytes = f.lengthSync();
-          } on Object {
-            // 무시
-          }
-          Notify.success();
-          if (!completer.isCompleted) completer.complete();
-          break;
-        case JobStage.failed:
-          job.status = QueuedStatus.failed;
-          job.errorMessage = prog.errorMessage == null
-              ? prog.message
-              : '${prog.message} (${prog.errorMessage})';
-          Notify.failure();
-          if (!completer.isCompleted) completer.complete();
-          break;
-        case JobStage.cancelled:
-          job.status = QueuedStatus.skipped;
-          job.errorMessage = '사용자가 취소했습니다.';
-          if (!completer.isCompleted) completer.complete();
-          break;
-        default:
-          break;
-      }
-      notifyListeners();
-    }, onDone: () {
-      if (!completer.isCompleted) completer.complete();
-    });
+            switch (prog.stage) {
+              case JobStage.done:
+                job.status = QueuedStatus.done;
+                job.progress = 1;
+                job.resultPath = prog.outputPath;
+                try {
+                  final f = File(prog.outputPath!);
+                  if (f.existsSync()) job.actualBytes = f.lengthSync();
+                } on Object {
+                  // 무시
+                }
+                Notify.success();
+                if (!completer.isCompleted) completer.complete();
+                break;
+              case JobStage.failed:
+                job.status = QueuedStatus.failed;
+                job.errorMessage = prog.errorMessage == null
+                    ? prog.message
+                    : '${prog.message} (${prog.errorMessage})';
+                Notify.failure();
+                if (!completer.isCompleted) completer.complete();
+                break;
+              case JobStage.cancelled:
+                job.status = QueuedStatus.skipped;
+                job.errorMessage = '사용자가 취소했습니다.';
+                if (!completer.isCompleted) completer.complete();
+                break;
+              default:
+                break;
+            }
+            notifyListeners();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
 
     await completer.future;
     await _sub?.cancel();
@@ -314,11 +322,11 @@ extension AppStateWorker on AppState {
   /// 모른다. 그래서 넉넉히 2분을 주고, 앱 화면에도 큰 취소 버튼을 띄운다.
   void _scheduleShutdown() {
     try {
-      Process.run(
-        'shutdown',
-        ['/s', '/t', '${AppState.shutdownDelaySeconds}'],
-        runInShell: false,
-      );
+      Process.run('shutdown', [
+        '/s',
+        '/t',
+        '${AppState.shutdownDelaySeconds}',
+      ], runInShell: false);
       shutdownAt = DateTime.now().add(
         const Duration(seconds: AppState.shutdownDelaySeconds),
       );

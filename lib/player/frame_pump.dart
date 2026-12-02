@@ -32,7 +32,11 @@ class PlayGeometry {
   ///
   /// 초당 장수는 원본과 30 중 작은 쪽. 60fps 를 그대로 받으면 960 폭에서도
   /// 초당 120MB 를 파이프로 옮겨야 하고, 편집 확인용으로는 30 이면 충분하다.
-  static PlayGeometry of(VideoSpec spec, {int longSide = 960, int maxFps = 30}) {
+  static PlayGeometry of(
+    VideoSpec spec, {
+    int longSide = 960,
+    int maxFps = 30,
+  }) {
     var w = spec.displayWidth;
     var h = spec.displayHeight;
     if (w <= 0 || h <= 0) {
@@ -71,10 +75,15 @@ List<String> framePumpArgs(
   double? untilSec,
   bool hwaccel = false,
   List<String> extraInputArgs = const [],
+  double speed = 1.0,
+  bool keyOnly = false,
 }) {
   final from = fromSec < 0 ? 0.0 : fromSec;
   final len = untilSec == null ? null : untilSec - from;
   final vf = <String>[
+    // 빨리 보기: 시각을 줄여서 그 뒤의 fps 가 재생 시간 기준으로 장수를 고른다
+    // (2배면 원본 두 장 중 한 장). -t 는 입력 쪽이라 원본 길이 그대로다.
+    if (speed != 1.0) 'setpts=PTS/${_num(speed)}',
     // 장수를 먼저 줄여야 버릴 프레임까지 크기를 바꾸는 헛일을 안 한다.
     'fps=${g.fps.toFFmpegArg()}',
     'scale=${g.width}:${g.height}:flags=bilinear',
@@ -92,19 +101,36 @@ List<String> framePumpArgs(
     'format=rgba',
   ];
   return [
-    '-hide_banner', '-nostdin', '-nostats', '-v', 'error',
+    '-hide_banner',
+    '-nostdin',
+    '-nostats',
+    '-v',
+    'error',
     if (hwaccel) ...['-hwaccel', 'auto'],
-    '-ss', from.toStringAsFixed(3),
+    '-ss',
+    from.toStringAsFixed(3),
     if (len != null && len > 0) ...['-t', len.toStringAsFixed(3)],
     ...extraInputArgs,
-    '-i', spec.path,
-    '-an', '-sn', '-dn',
-    '-vf', vf.join(','),
-    '-pix_fmt', 'rgba',
-    '-f', 'rawvideo',
+    // 아주 빠르게 감을 때(5·10배)는 키프레임만 푼다. 모든 장면을 풀면 PC 가
+    // 따라가지 못한다. 키프레임은 보통 0.5~1초마다 있어 훑어보기엔 충분하다.
+    if (keyOnly) ...['-skip_frame', 'nokey'],
+    '-i',
+    spec.path,
+    '-an',
+    '-sn',
+    '-dn',
+    '-vf',
+    vf.join(','),
+    '-pix_fmt',
+    'rgba',
+    '-f',
+    'rawvideo',
     'pipe:1',
   ];
 }
+
+String _num(double v) =>
+    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
 /// 화면이 시계보다 이 이상(초) 늦은 채로 [kLagWindow] 이상 이어지면 "디코딩이
 /// 실시간을 못 따라간다" 고 본다. 4K HEVC·HDR 톤매핑을 느린 PC 에서 풀 때 생긴다.
@@ -142,6 +168,12 @@ class FramePump {
   /// 내는 데만 쓴다.
   final List<String> extraInputArgs;
 
+  /// 키프레임만 푼다(아주 빠른 감기).
+  final bool keyOnly;
+
+  /// 재생 속도(빨리 보기). 시계는 재생 시간이고, 원본 시각 = 시작 + 시계 × 속도.
+  final double speed;
+
   /// 시계가 출발한 뒤 이만큼(초) 지나서야 0 초로 친다. 소리 장치가 소리를 내기
   /// 시작하는 데 드는 시간([kAudioLeadMs])만큼 화면을 늦춰 소리와 맞춘다.
   double clockLeadSec = 0;
@@ -178,6 +210,8 @@ class FramePump {
     this.hwaccel = false,
     this.anchorToSpawn = false,
     this.extraInputArgs = const [],
+    this.speed = 1.0,
+    this.keyOnly = false,
   }) : geometry = geometry ?? PlayGeometry.of(spec);
 
   Process? _proc;
@@ -232,7 +266,9 @@ class FramePump {
 
   bool get isRunning => !_dead;
 
-  double? get _untilLen => untilSec == null ? null : untilSec! - fromSec;
+  /// 끝까지의 재생 시간(속도로 나눈 값).
+  double? get _untilLen =>
+      untilSec == null ? null : (untilSec! - fromSec) / speed;
 
   /// ffmpeg 을 띄운다. 띄우지 못하면 곧바로 끝난 것으로 친다(onEnded).
   Future<void> start() {
@@ -255,11 +291,16 @@ class FramePump {
     try {
       final proc = await Process.start(
         tools.ffmpegPath,
-        framePumpArgs(spec, geometry,
-            fromSec: fromSec,
-            untilSec: untilSec,
-            hwaccel: hwaccel,
-            extraInputArgs: extraInputArgs),
+        framePumpArgs(
+          spec,
+          geometry,
+          fromSec: fromSec,
+          untilSec: untilSec,
+          hwaccel: hwaccel,
+          extraInputArgs: extraInputArgs,
+          speed: speed,
+          keyOnly: keyOnly,
+        ),
         runInShell: false,
       );
       _proc = proc;
@@ -277,9 +318,14 @@ class FramePump {
           _errTail.removeRange(0, _errTail.length - 4096);
         }
       }, onError: (Object _) {});
-      _sub = proc.stdout.listen(_onData, onDone: _onEof, onError: (Object _) {
-        _onEof();
-      }, cancelOnError: true);
+      _sub = proc.stdout.listen(
+        _onData,
+        onDone: _onEof,
+        onError: (Object _) {
+          _onEof();
+        },
+        cancelOnError: true,
+      );
     } on Object {
       _eof = true;
       _end();

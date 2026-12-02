@@ -293,8 +293,9 @@ void main() {
       final spec = await _spec('uhd_4k.mp4');
       final run = _Run(FramePump(tools: _tools, spec: spec, fromSec: 0));
       await run.pump.start();
-      // 고정 시간만 기다리면 CPU 가 바쁠 때 4K 첫 프레임이 늦어 indexes 가
-      // 비므로, 첫 프레임이 보일 때까지 기다린다(최대 20초).
+      // 고정 시간(예: 800ms)만 기다리면 전체 테스트가 CPU 를 쓰는 동안 4K 첫
+      // 프레임이 그보다 늦게 나와 indexes 가 비어 있었다. 첫 프레임이 실제로 보일
+      // 때까지 기다린다(최대 20초). 멈춤 검사 자체는 그대로다.
       final waitSw = Stopwatch()..start();
       while (run.indexes.isEmpty && waitSw.elapsedMilliseconds < 20000) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -493,7 +494,7 @@ void main() {
       final spec = await Prober(_tools).probe(long);
       expect(spec.durationSec, greaterThan(11));
       final player = ClipPlayer(tools: _tools, spec: spec);
-      // 처음 ffmpeg 만 0.35배속으로 입력을 읽게 해서 느린 PC 를 흉내.
+      // 처음 ffmpeg 만 0.35배속으로 입력을 읽게 해서 "실시간의 1/3 로 풀리는" PC 를 흉내.
       player.debugFirstPumpInputArgs = const ['-readrate', '0.35'];
       var ended = false;
       player.onEnded = () => ended = true;

@@ -1,19 +1,47 @@
-# Release build + distribution packaging. Keep this file ASCII-only
-# (Windows PowerShell 5.1 reads BOM-less UTF-8 as the ANSI codepage).
+# Release build + distribution packaging.
+#
+# NOTE: messages here are intentionally ASCII-only.
+# Windows PowerShell 5.1 reads a BOM-less UTF-8 .ps1 as the ANSI codepage
+# (CP949 here), which mangles Korean text inside the script itself.
+#
+# JUNCTION (only for non-ASCII project paths):
+#   The junction below is created ONLY if the project path is non-ASCII,
+#   so the build runs through an ASCII path.
+#
+#   The underlying problem:
+#   Debug builds work, but `flutter build windows --release` fails:
+#       CUSTOMBUILD : error : Unable to read file: ...\app.dill
+#   MSBuild/gen_snapshot resolve the path through the ANSI codepage and lose
+#   the non-ASCII characters. This is a known Flutter issue:
+#       https://github.com/flutter/flutter/issues/111446
+#
+#   Copying the tree to an ASCII path was tried first and caused endless
+#   trouble (stale caches, plugin symlinks that could not be recreated).
+#   A directory junction is far cleaner: the build runs entirely through an
+#   ASCII path while reading and writing the ORIGINAL directory, so build
+#   outputs land in the project as usual and nothing needs syncing back.
 #
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File build_release.ps1 [-NoPackage] [-DartOnly] [-Web]
+#   powershell -ExecutionPolicy Bypass -File build_release.ps1
+
+# -NoPackage: build only; do not touch dist\ (deploy only when asked).
+# -DartOnly:
+#   Rebuilds only the Dart code (data\app.so + assets) and reuses the native
+#   runner exe from the last full build. Use it when `flutter build` cannot
+#   find Visual Studio ("Unable to find suitable Visual Studio toolchain"):
+#   e.g. when the installer registration is gone, so vswhere/CMake sees no
+#   instance.
+#   MSBuild itself still works, and Dart-only changes do not need the C++
+#   toolchain. Limits: changes under windows\ and the exe's file-version
+#   resource are NOT picked up. Repair Visual Studio for a full build.
+# -Web:
+#   Public/web edition. Builds WITHOUT personal.json, so the signature
+#   and the hidden greeting are not compiled in, and packages into dist\web#   instead of dist\ (the family build there is left alone). Always a full
+#   build (Dart defines cannot be changed with -DartOnly).
 #
-# -NoPackage: build only; do not touch dist\.
-# -DartOnly:  rebuild only the Dart code (app.so + assets) and reuse the native
-#             runner exe of the last full build. Fallback for when
-#             `flutter build` cannot find Visual Studio. Changes under windows\
-#             and the exe version resource are not picked up.
-# -Web:       public edition: built without personal.json (no signature
-#             compiled in), packaged into dist\web. Always a full build.
-#
-# personal.json (git-ignored) holds the signature defines, passed with
-# --dart-define-from-file: {"VJ_AUTHOR": "...", "VJ_CHEER": "..."}
+# personal.json (git-ignored, never published) holds the signature text:
+#   {"VJ_AUTHOR": "...", "VJ_CHEER": "..."}
+#   A normal build passes it with --dart-define-from-file.
 param([switch]$DartOnly, [switch]$NoPackage, [switch]$Web)
 
 $ErrorActionPreference = "Stop"
@@ -26,18 +54,20 @@ $appName = "videojoin"
 $personal = Join-Path $src "personal.json"
 if ($Web -and $DartOnly) { throw "-Web needs a full build (do not combine with -DartOnly)" }
 # The compiler embeds the absolute project path in app.so
-# (file:///.../.dart_tool/flutter_build/dart_plugin_registrant.dart),
-# so build the public edition from a folder outside the user profile.
+# (file:///.../.dart_tool/flutter_build/dart_plugin_registrant.dart).
+# Under C:\Users\<name> that would publish the Windows user name, so build
+# the public edition from a neutral folder, e.g. the public worktree at C:\vjpub.
 if ($Web -and ($src -match '\\Users\\')) { throw "-Web: build from a folder outside C:\Users (the project path is compiled into app.so), e.g. C:\vjpub" }
 
-# A running instance locks its DLLs, so close it before replacing dist\.
+# A running instance locks its DLLs, so dist\ cannot be replaced
+# ("Access is denied" on desktop_drop_plugin.dll). Close it first - testing
+# the app and rebuilding right after is a common sequence.
 Get-Process $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 600
 
 Write-Output "source   : $src"
 
-# 1) MSBuild/gen_snapshot lose non-ASCII path characters (flutter#111446), so a
-#    non-ASCII project path is built through an ASCII directory junction.
+# 1) ASCII junction, only when the project path contains non-ASCII characters.
 if ($src -match '[^\x00-\x7F]') {
   Write-Output "[1/4] non-ASCII path: preparing ASCII junction $link ..."
   if (Test-Path $link) { cmd /c rmdir "$link" 2>$null | Out-Null }
@@ -50,11 +80,20 @@ if ($src -match '[^\x00-\x7F]') {
 Write-Output "build in : $link"
 Write-Output ""
 
+# Build stamp (yyyyMMddHHmm) = the update version number of this build.
+# Written next to the package as build-stamp.txt for tool\pack_update.ps1.
+$stamp = Get-Date -Format 'yyyyMMddHHmm'
+$stampFile = Join-Path $dist 'build-stamp.txt'
+# Public edition checks GitHub; the family edition gets VJ_UPDATE_URL
+# (Google Drive) from personal.json. A build without either never checks.
+$webUpdateUrl = 'https://github.com/rere1123rgb/videojoin/releases/latest/download/version.json'
+
+# 2) Build through the junction.
 Write-Output "[2/4] building release (this takes a few minutes)..."
 Push-Location $link
 try {
   if ($DartOnly) {
-    # Find MSBuild through vswhere; fall back to the VS 2019 path.
+    # Find MSBuild through vswhere (VS 2022); fall back to the old 2019 path.
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $msb = $null
     if (Test-Path $vswhere) {
@@ -67,13 +106,17 @@ try {
       throw "-DartOnly needs a previous full build (no runner exe yet)"
     }
     $soFile = Join-Path $link "build\windows\app.so"
-    # An up-to-date app.so is not rewritten, so compare it to the newest source.
+    # Newest Dart source. An up-to-date app.so is not rewritten, so "was it
+    # rewritten" is the wrong test; "is it at least as new as the sources" is.
     $newestSrc = (Get-ChildItem (Join-Path $link "lib") -Recurse -Filter *.dart | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 
     & flutter pub get | Out-Null
-    # -DartOnly reuses the Dart defines of the last full build (in
+    # This project also carries a CMake re-run step that fails without a
+    # registered VS instance, so MSBuild exits non-zero even though the Dart
+    # step succeeded. Judge by whether app.so was actually rewritten.
+    # -DartOnly reuses the Dart defines of the last full build (stored in
     # generated_config.cmake). After a -Web build those lack the signature,
-    # so refuse rather than ship an unsigned normal build.
+    # so refuse instead of silently shipping a family build without it.
     if (Test-Path $personal) {
       $cfg = Get-Content (Join-Path $link "windows\flutter\ephemeral\generated_config.cmake") -Raw
       $hasAuthor = $false
@@ -93,8 +136,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "install step failed" }
     $LASTEXITCODE = 0
     Write-Output "      Dart-only build ok (native runner reused)"
+    # The update stamp of the last full build is reused, so this build must
+    # not be published as an update.
+    Remove-Item $stampFile -Force -ErrorAction SilentlyContinue
+    $stamp = $null
   } else {
-    $fbArgs = @("build", "windows", "--release")
+    $fbArgs = @("build", "windows", "--release", "--dart-define=VJ_BUILD=$stamp")
+    if ($Web) { $fbArgs += "--dart-define=VJ_UPDATE_URL=$webUpdateUrl" }
     if ((-not $Web) -and (Test-Path $personal)) {
       $fbArgs += "--dart-define-from-file=$personal"
       Write-Output "      with personal.json (signature)"
@@ -108,6 +156,8 @@ try {
   Pop-Location
 }
 
+# -NoPackage: build only, leave dist\ alone. dist\ (and the zip) are updated
+# only when the user says to deploy.
 if ($NoPackage) {
   Write-Output ""
   Write-Output ("DONE (no package): " + (Join-Path $src "build\windows\x64\runner\Release\$appName.exe"))
@@ -117,7 +167,8 @@ if ($NoPackage) {
 $out = Join-Path $src "build\windows\x64\runner\Release"
 if (-not (Test-Path (Join-Path $out "$appName.exe"))) { throw "no build output at $out" }
 
-# 3) ffmpeg must ship next to the exe; verify (CMake normally installs it).
+# 3) ffmpeg must ship next to the exe. windows/CMakeLists.txt installs it, but
+#    verify so a silent packaging mistake cannot reach the user.
 Write-Output "[3/4] verifying bundled ffmpeg..."
 foreach ($f in @("ffmpeg.exe", "ffprobe.exe")) {
   $dstFile = Join-Path $out $f
@@ -129,8 +180,13 @@ foreach ($f in @("ffmpeg.exe", "ffprobe.exe")) {
   }
 }
 
-# 3b) Bundle the VC++ runtime next to the exe (app-local deployment) so a clean
-#     target PC does not fail with "MSVCP140.dll was not found".
+# 3b) Visual C++ runtime.
+#     videojoin.exe links against MSVCP140 / VCRUNTIME140 / VCRUNTIME140_1.
+#     They exist on THIS machine only because Visual Studio is installed.
+#     The target PC very likely does not have them, and the app would die at
+#     launch with "MSVCP140.dll was not found".
+#     Shipping them next to the exe (app-local deployment) is the supported
+#     way to avoid making the user run vc_redist.exe.
 Write-Output "[3b/4] bundling Visual C++ runtime..."
 $crtNeeded = @("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 $vcRoot = "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Redist\MSVC"
@@ -173,8 +229,15 @@ Copy-Item (Join-Path $src "LICENSE") (Join-Path $appDir "LICENSE.txt") -Force
 Copy-Item (Join-Path $src "licenses") (Join-Path $appDir "licenses") -Recurse -Force
 Write-Output "      added  LICENSE.txt + licenses\"
 
-# Shortcut maker .bat inside the app folder; it launches install_shortcut.ps1.
-# Its Korean filename is built from code points to keep this file ASCII.
+# Double-clickable shortcut maker, placed INSIDE the app folder so that
+# copying that one folder to the target PC is all that is needed.
+#
+# The .bat only launches install_shortcut.ps1, which lives in the same folder.
+# Inlining the PowerShell into the batch was tried first and broke: caret line
+# continuations inside a quoted -Command argument get mangled.
+#
+# The Korean filename is generated here rather than stored in the repo, so the
+# source tree stays ASCII-friendly.
 $helper = Join-Path $src "install_shortcut.ps1"
 $batSrc = Join-Path $src "tools\make_shortcut.bat"
 if ((Test-Path $batSrc) -and (Test-Path $helper)) {
@@ -187,13 +250,20 @@ if ((Test-Path $batSrc) -and (Test-Path $helper)) {
   throw "shortcut helper missing: $batSrc / $helper"
 }
 
+# Also keep a copy beside the app folder for advanced use (custom install path).
 if (Test-Path $helper) { Copy-Item $helper $dist -Force }
 
-# Remove the junction only ($link is the project folder itself on ASCII paths).
+# Remove the junction only. On an ASCII path $link IS the project folder:
+# rmdir used to be called on it here (it failed only because the folder was
+# not empty, and that error aborted the script before the summary).
 if ($link -ne $src) { cmd /c rmdir "$link" 2>$null | Out-Null }
 
 $size = (Get-ChildItem $appDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
 Write-Output ""
+if ($stamp) {
+  [IO.File]::WriteAllText($stampFile, $stamp)
+  Write-Output "build stamp: $stamp"
+}
 Write-Output "DONE: $appDir"
 Write-Output ("size: {0:N0} MB" -f ($size / 1MB))
 Write-Output ""

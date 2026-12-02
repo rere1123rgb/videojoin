@@ -144,6 +144,7 @@ void main() {
     s.dispose();
     await Future<void>.delayed(const Duration(seconds: 2));
 
+    // --- 다시 켠다 ---
     final again = AppState();
     await again.init();
     again.enableQueueStore(storePath);

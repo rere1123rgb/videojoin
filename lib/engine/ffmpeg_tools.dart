@@ -56,7 +56,11 @@ class FFTools {
 
   static List<String> searchedRoots() {
     final exeDir = p.dirname(Platform.resolvedExecutable);
-    return [exeDir, p.join(exeDir, 'tools'), p.join(Directory.current.path, 'tools')];
+    return [
+      exeDir,
+      p.join(exeDir, 'tools'),
+      p.join(Directory.current.path, 'tools'),
+    ];
   }
 }
 

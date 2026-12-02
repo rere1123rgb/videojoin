@@ -22,15 +22,21 @@ class ProcessFreezer {
     try {
       final k32 = DynamicLibrary.open('kernel32.dll');
       final nt = DynamicLibrary.open('ntdll.dll');
-      _openProcess = k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
-          int Function(int, int, int)>('OpenProcess');
+      _openProcess = k32
+          .lookupFunction<
+            IntPtr Function(Uint32, Int32, Uint32),
+            int Function(int, int, int)
+          >('OpenProcess');
       _closeHandle = k32
           .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-              'CloseHandle');
+            'CloseHandle',
+          );
       _suspend = nt.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-          'NtSuspendProcess');
+        'NtSuspendProcess',
+      );
       _resume = nt.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-          'NtResumeProcess');
+        'NtResumeProcess',
+      );
     } on Object {
       _openProcess = null;
     }
@@ -88,23 +94,39 @@ class ProcessGuard {
     if (!Platform.isWindows) return;
     try {
       final k32 = DynamicLibrary.open('kernel32.dll');
-      final createJob = k32.lookupFunction<IntPtr Function(IntPtr, IntPtr),
-          int Function(int, int)>('CreateJobObjectW');
-      final setInfo = k32.lookupFunction<
-          Int32 Function(IntPtr, Int32, IntPtr, Uint32),
-          int Function(int, int, int, int)>('SetInformationJobObject');
-      final localAlloc = k32.lookupFunction<IntPtr Function(Uint32, IntPtr),
-          int Function(int, int)>('LocalAlloc');
+      final createJob = k32
+          .lookupFunction<
+            IntPtr Function(IntPtr, IntPtr),
+            int Function(int, int)
+          >('CreateJobObjectW');
+      final setInfo = k32
+          .lookupFunction<
+            Int32 Function(IntPtr, Int32, IntPtr, Uint32),
+            int Function(int, int, int, int)
+          >('SetInformationJobObject');
+      final localAlloc = k32
+          .lookupFunction<
+            IntPtr Function(Uint32, IntPtr),
+            int Function(int, int)
+          >('LocalAlloc');
       final localFree = k32
           .lookupFunction<IntPtr Function(IntPtr), int Function(int)>(
-              'LocalFree');
-      _openProcess = k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
-          int Function(int, int, int)>('OpenProcess');
+            'LocalFree',
+          );
+      _openProcess = k32
+          .lookupFunction<
+            IntPtr Function(Uint32, Int32, Uint32),
+            int Function(int, int, int)
+          >('OpenProcess');
       _closeHandle = k32
           .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-              'CloseHandle');
-      _assign = k32.lookupFunction<Int32 Function(IntPtr, IntPtr),
-          int Function(int, int)>('AssignProcessToJobObject');
+            'CloseHandle',
+          );
+      _assign = k32
+          .lookupFunction<
+            Int32 Function(IntPtr, IntPtr),
+            int Function(int, int)
+          >('AssignProcessToJobObject');
 
       final job = createJob(0, 0);
       if (job == 0) return;

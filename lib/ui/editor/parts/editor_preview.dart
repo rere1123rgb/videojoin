@@ -7,6 +7,7 @@ import '../../../engine/models.dart';
 import '../../format.dart';
 import '../../theme.dart';
 import '../editor_controller.dart';
+import 'editor_controls.dart' show speedLabel;
 
 /// 미리보기 칸: 장면(밝기·회전 반영) + 빠지는 구간 덮개 + 시각 + 안내 문구.
 class EditorPreview extends StatelessWidget {
@@ -47,6 +48,10 @@ class EditorPreview extends StatelessWidget {
 
     return GestureDetector(
       onTap: c.canTrim ? c.togglePlay : null,
+      // 화면을 꾹 누르고 있으면 빠르게 앞으로 훑는다(유튜브처럼, 점점 빨라짐).
+      onLongPressStart: c.canTrim ? (_) => c.startHold(1) : null,
+      onLongPressEnd: c.canTrim ? (_) => c.endHold() : null,
+      onLongPressCancel: c.canTrim ? c.endHold : null,
       child: Container(
         decoration: BoxDecoration(
           color: const Color(0xFF11151A),
@@ -92,7 +97,9 @@ class EditorPreview extends StatelessWidget {
                       ? const SizedBox.shrink()
                       : Container(
                           padding: EdgeInsets.symmetric(
-                              horizontal: d.px(10), vertical: d.px(5)),
+                            horizontal: d.px(10),
+                            vertical: d.px(5),
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.6),
                             borderRadius: BorderRadius.circular(d.px(6)),
@@ -100,7 +107,9 @@ class EditorPreview extends StatelessWidget {
                           child: Text(
                             '영상이 무거워 화면을 작게 보여 줍니다 (결과물은 그대로)',
                             style: TextStyle(
-                                color: Colors.white, fontSize: d.px(14)),
+                              color: Colors.white,
+                              fontSize: d.px(14),
+                            ),
                           ),
                         ),
                 ),
@@ -121,24 +130,105 @@ class EditorPreview extends StatelessWidget {
             Positioned(
               left: d.px(12),
               bottom: d.px(12),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: d.px(12),
-                  vertical: d.px(6),
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(d.px(6)),
-                ),
-                child: Text(
-                  '${formatClock(c.pos, precise: true)}  /  ${formatClock(c.dur)}',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: d.px(20),
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: d.px(12),
+                      vertical: d.px(6),
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(d.px(6)),
+                    ),
+                    child: Text(
+                      '${formatClock(c.pos, precise: true)}  /  ${formatClock(c.dur)}',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: d.px(20),
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
-                ),
+                  // 빨리 보는 중임을 늘 크게 알린다(모르고 있으면 영상이 이상해 보인다).
+                  // 꾹 눌러 훑는 중이면 그 배속을 가장 크게 알린다.
+                  if (c.holding) ...[
+                    SizedBox(width: d.px(8)),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: d.px(12),
+                        vertical: d.px(6),
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFC62828),
+                        borderRadius: BorderRadius.circular(d.px(6)),
+                      ),
+                      // 단계(2배 · 5배 · 10배)를 다 보여 주고 지금 것을 밝힌다.
+                      // 바뀌는 순간이 갑작스럽지 않게, 다음 단계가 무엇인지 보인다.
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            c.holdDirection > 0 ? '▶▶ ' : '◀◀ 뒤로 ',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: d.px(20),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          for (final s in const [2.0, 5.0, 10.0])
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 250),
+                              margin: EdgeInsets.only(right: d.px(4)),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: d.px(7),
+                                vertical: d.px(1),
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.holdSpeed == s
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(d.px(4)),
+                              ),
+                              child: Text(
+                                speedLabel(s),
+                                style: TextStyle(
+                                  color: c.holdSpeed == s
+                                      ? const Color(0xFFC62828)
+                                      : Colors.white.withValues(alpha: 0.55),
+                                  fontSize: d.px(c.holdSpeed == s ? 20 : 16),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ] else if (c.speed != 1.0) ...[
+                    SizedBox(width: d.px(8)),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: d.px(12),
+                        vertical: d.px(6),
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE65100),
+                        borderRadius: BorderRadius.circular(d.px(6)),
+                      ),
+                      child: Text(
+                        '${speedLabel(c.speed)}속'
+                        '${c.speedAudioLoading ? '  ·  소리 준비 중' : ''}',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: d.px(20),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             if (c.hint != null)

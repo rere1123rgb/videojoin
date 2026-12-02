@@ -92,12 +92,20 @@ class AudioOut {
     try {
       final winmm = DynamicLibrary.open('winmm.dll');
       final k32 = DynamicLibrary.open('kernel32.dll');
-      _playSound = winmm.lookupFunction<Int32 Function(IntPtr, IntPtr, Uint32),
-          int Function(int, int, int)>('PlaySoundW');
-      _localAlloc = k32.lookupFunction<IntPtr Function(Uint32, IntPtr),
-          int Function(int, int)>('LocalAlloc');
-      _localFree = k32.lookupFunction<IntPtr Function(IntPtr),
-          int Function(int)>('LocalFree');
+      _playSound = winmm
+          .lookupFunction<
+            Int32 Function(IntPtr, IntPtr, Uint32),
+            int Function(int, int, int)
+          >('PlaySoundW');
+      _localAlloc = k32
+          .lookupFunction<
+            IntPtr Function(Uint32, IntPtr),
+            int Function(int, int)
+          >('LocalAlloc');
+      _localFree = k32
+          .lookupFunction<IntPtr Function(IntPtr), int Function(int)>(
+            'LocalFree',
+          );
     } on Object {
       _playSound = null;
     }
@@ -106,7 +114,11 @@ class AudioOut {
   static Directory _dir(AudioTrack t) => Directory(p.dirname(t.wavPath));
 
   static (int, int) _range(
-      AudioTrack t, double fromSec, double? untilSec, double maxSec) {
+    AudioTrack t,
+    double fromSec,
+    double? untilSec,
+    double maxSec,
+  ) {
     final from = fromSec < 0 ? 0.0 : fromSec;
     var end = from + maxSec;
     if (untilSec != null && untilSec < end) end = untilSec;
@@ -151,11 +163,14 @@ class AudioOut {
   ///
   /// [first] 가 true 면 조각을 [firstChunkSec] 로 짧게 자른다(재생 시작용).
   /// [cancel] 이 취소되면 가능한 빨리 null 로 끝낸다.
-  static Future<AudioChunk?> prepare(AudioTrack t, double fromSec,
-      {double? untilSec,
-      double gain = 1.0,
-      bool first = false,
-      AudioCancel? cancel}) async {
+  static Future<AudioChunk?> prepare(
+    AudioTrack t,
+    double fromSec, {
+    double? untilSec,
+    double gain = 1.0,
+    bool first = false,
+    AudioCancel? cancel,
+  }) async {
     try {
       final maxSec = first && firstChunkSec < maxChunkSec
           ? firstChunkSec
@@ -191,15 +206,27 @@ class AudioOut {
 
   /// 클로저를 인자만 있는 정적 함수 안에서 만든다. async 메서드 안에서 만들면 그
   /// 메서드의 다른 지역 변수(Directory 등)까지 붙잡혀 isolate 로 못 보낸다.
-  static Future<bool> _buildInIsolate(String srcPath, int srcOffset, int n,
-          int sampleRate, double gain, String outPath) =>
-      Isolate.run(
-          () => _buildChunk(srcPath, srcOffset, n, sampleRate, gain, outPath));
+  static Future<bool> _buildInIsolate(
+    String srcPath,
+    int srcOffset,
+    int n,
+    int sampleRate,
+    double gain,
+    String outPath,
+  ) => Isolate.run(
+    () => _buildChunk(srcPath, srcOffset, n, sampleRate, gain, outPath),
+  );
 
   /// 원본 WAV 의 [n] 바이트를 읽어 배율을 곱하고 머리말을 붙여 [outPath] 에 쓴다.
   /// 다른 isolate 에서도 돌 수 있도록 인자만 쓰는 정적 함수다.
-  static bool _buildChunk(String srcPath, int srcOffset, int n, int sampleRate,
-      double gain, String outPath) {
+  static bool _buildChunk(
+    String srcPath,
+    int srcOffset,
+    int n,
+    int sampleRate,
+    double gain,
+    String outPath,
+  ) {
     RandomAccessFile? raf;
     try {
       final buf = Uint8List(44 + n);
@@ -235,8 +262,11 @@ class AudioOut {
     final bd = ByteData.sublistView(buf, offset, offset + length);
     for (var i = 0; i + 1 < length; i += 2) {
       final v = (bd.getInt16(i, Endian.little) * g).round();
-      bd.setInt16(i, v > 32767 ? 32767 : (v < -32768 ? -32768 : v),
-          Endian.little);
+      bd.setInt16(
+        i,
+        v > 32767 ? 32767 : (v < -32768 ? -32768 : v),
+        Endian.little,
+      );
     }
   }
 
@@ -255,7 +285,9 @@ class AudioOut {
       // LPTR(0x40): 0 으로 채운 메모리. 끝의 널 문자 자리까지 잡는다.
       final mem = alloc(0x40, (units.length + 1) * 2);
       if (mem == 0) return false;
-      final view = Pointer<Uint16>.fromAddress(mem).asTypedList(units.length + 1);
+      final view = Pointer<Uint16>.fromAddress(
+        mem,
+      ).asTypedList(units.length + 1);
       view.setRange(0, units.length, units);
       view[units.length] = 0;
       final ok = play(mem, 0, _sndFilename | _sndAsync | _sndNoDefault) != 0;
@@ -275,8 +307,12 @@ class AudioOut {
   /// 조각을 바로 써서 바로 튼다. 간단히 쓸 때용(쓰는 시간만큼 늦게 시작한다).
   ///
   /// 화면과 맞춰야 하는 재생은 [prepare] 를 먼저 하고 [start] 를 쓴다.
-  static Future<bool> playFrom(AudioTrack t, double fromSec,
-      {double? untilSec, double gain = 1.0}) async {
+  static Future<bool> playFrom(
+    AudioTrack t,
+    double fromSec, {
+    double? untilSec,
+    double gain = 1.0,
+  }) async {
     final c = await prepare(t, fromSec, untilSec: untilSec, gain: gain);
     if (c == null) return false;
     return start(c);

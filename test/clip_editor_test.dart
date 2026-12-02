@@ -185,7 +185,9 @@ void main() {
         expect(find.text('재생'), findsOneWidget);
         final previewH =
             tester.getSize(find.byKey(const ValueKey('clip-editor-preview'))).height;
-        expect(previewH, greaterThanOrEqualTo(200));
+        // 창이 낮으면 재생 줄이 보이도록 미리보기를 140×배율(240 이하)까지 줄인다.
+        final minPreview = 140 * scale < 240 ? 140 * scale : 240.0;
+        expect(previewH, greaterThanOrEqualTo(minPreview - 0.5));
 
         // 소리 끄기 → 적용
         await tester.ensureVisible(find.text('소리 끄기'));
@@ -271,7 +273,7 @@ void main() {
     }
 
     testWidgets('[구간 시작] → 띠를 눌러 이동 → [구간 끝]: 시작점이 지워지지 않는다', (tester) async {
-      // 띠를 눌러 옮겨도 시작점이 지워지면 안 된다.
+      // 띠를 눌러 옮기면 시작점이 지워져 아무것도 안 고른 것처럼 보였다.
       final (state, clip) = await open(tester);
       final r = tester.getRect(find.byKey(const ValueKey('clip-editor-strip')));
       await tester.tapAt(Offset(r.left + r.width * 0.20, r.center.dy));
@@ -386,6 +388,60 @@ void main() {
       expect(clip.edit.keep.length, 2);
       expect(clip.edit.keep[0].end, closeTo(10.0, 0.01));
       expect(clip.edit.keep[1].start, closeTo(12.5, 0.01));
+      state.dispose();
+    });
+
+    testWidgets('넘김 단위: 기본 Ctrl 0.1초·그냥 1초·Shift 10분, 버튼 글자도 같다', (tester) async {
+      final (state, _) = await open(tester);
+      expect(find.text('◀ 10분'), findsOneWidget);
+      expect(find.text('0.1초 ▶'), findsOneWidget);
+      expect(find.text('1초 ▶'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(find.textContaining('0:01.0'), findsWidgets);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      // 100초짜리라 10분을 넘기면 끝(끝에서 0.05초 앞)에 멈춘다.
+      expect(find.textContaining('1:39.9'), findsWidgets);
+      await tester.pump(const Duration(seconds: 1));
+      state.dispose();
+    });
+
+    testWidgets('넘김 단위 바꾸기: 고르기·직접 적기·잘못된 값 막기 → 버튼과 키가 따른다',
+        (tester) async {
+      final (state, _) = await open(tester);
+      await tester.ensureVisible(find.text('넘김 단위 설정'));
+      await tester.tap(find.text('넘김 단위 설정'));
+      await tester.pumpAndSettle();
+      expect(find.text('넘김 단위 바꾸기'), findsOneWidget, reason: '창 제목');
+      // 3번(Shift) 줄에서 1분 고르기
+      await tester.tap(find.text('1분').at(2));
+      await tester.pump();
+      // 1번(Ctrl) 줄에 직접 30
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '5000');
+      await tester.pump();
+      expect(find.textContaining('0.1 ~ 3600'), findsOneWidget);
+      final save = find.widgetWithText(FilledButton, '저장');
+      expect(tester.widget<FilledButton>(save).onPressed, isNull,
+          reason: '잘못된 값이면 저장 못 함');
+      await tester.enterText(fields.at(0), '30');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(state.seekSteps, [30.0, 1.0, 60.0]);
+      expect(find.text('◀ 1분'), findsOneWidget);
+      expect(find.text('30초 ▶'), findsOneWidget);
+      // Ctrl+→ 는 이제 30초
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.textContaining('0:30.0'), findsWidgets);
+      await tester.pump(const Duration(seconds: 1));
       state.dispose();
     });
 

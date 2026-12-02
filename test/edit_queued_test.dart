@@ -1,5 +1,6 @@
 // 대기 중인 작업을 편집기로 되돌리는 기능 검증.
 //
+// "대기열에 걸린 작업을 클릭하면 옵션 수정이 가능하게" 라는 요청에서 나왔다.
 // 이미 만들고 있는 작업은 손댈 수 없고, 순서를 기다리는 작업만 고칠 수 있다.
 //
 //   flutter test test/edit_queued_test.dart
@@ -37,7 +38,7 @@ void main() {
     // 4K 를 CPU 로 다시 만들게 해서 충분히 오래 걸리게 한다.
     await state.setUseGpu(false);
 
-    // 1번: 오래 걸리는 작업. 이게 도는 동안 2번이 줄을 선다
+    // --- 1번: 오래 걸리는 작업. 이게 도는 동안 2번이 줄을 선다 ---
     await state.addPaths([
       p.join(testdata, 'uhd_4k.mp4'),
       p.join(testdata, 'hdr_4k.mp4'),
@@ -47,6 +48,7 @@ void main() {
     state.setLossless(false);
     expect(state.enqueueCurrent(), isNull);
 
+    // --- 2번: 순서를 기다리는 작업 ---
     await state.addPaths([
       p.join(testdata, 'same_a.mp4'),
       p.join(testdata, 'same_b.mp4'),
@@ -74,6 +76,7 @@ void main() {
     // 없는 작업도 막는다.
     expect(state.editQueued('없는id'), isNotNull);
 
+    // --- 기다리는 작업은 되돌릴 수 있다 ---
     expect(state.editQueued(second.id), isNull);
     expect(state.queue.any((j) => j.id == second.id), isFalse,
         reason: '되돌린 작업은 대기열에서 빠져야 한다 '
@@ -85,13 +88,16 @@ void main() {
         ['same_a.mp4', 'same_b.mp4', 'same_c.mp4']);
     expect(state.clips.first.userRotation, 180, reason: '회전이 사라졌다');
 
+    // 화질 설정도 그대로다.
     expect(state.effectiveFps, wantedFps);
     expect(state.effectiveBitrate, wantedBitrate);
     expect(state.effectiveWidth, wantedWidth);
 
+    // 이름과 저장 폴더도 그대로다.
     expect(state.effectiveOutputName, '편집_2');
     expect(state.effectiveOutputDir, outDir);
 
+    // --- 고쳐서 다시 올릴 수 있다 ---
     state.setOutputName('편집_2_고침');
     expect(state.enqueueCurrent(), isNull);
     expect(state.queue.length, 2);

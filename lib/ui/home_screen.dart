@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-// 창 닫기를 가로챌 때 쓴다. dart:ui 를 통째로 열면 TextStyle 등이 부딪히므로 일부만 가져온다.
+// 창 닫기를 가로챌 때 쓴다. material.dart 로는 딸려오지 않는다.
+// dart:ui 를 통째로 열면 TextStyle 같은 이름이 부딪히므로 이것만 가져온다.
 import 'dart:ui' show AppExitResponse;
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -11,9 +12,11 @@ import 'package:windows_taskbar/windows_taskbar.dart';
 import '../engine/models.dart';
 import '../engine/planner.dart';
 import '../engine/transitions.dart';
+import '../engine/updater.dart';
 import '../state/app_state.dart';
 import 'editor/editor_debug.dart';
 import 'theme.dart';
+import 'update_dialog.dart';
 import 'widgets/clip_editor.dart';
 import 'widgets/clip_list.dart';
 import 'widgets/common.dart';
@@ -38,12 +41,14 @@ class _HomeScreenState extends State<HomeScreen> {
   late final AppLifecycleListener _lifecycle;
 
   bool _debugEditOpened = false;
+  bool _updateStarted = false;
 
   @override
   void initState() {
     super.initState();
     widget.state.addListener(_onStateChanged);
-    // 창을 닫으려 할 때 한 번 가로챈다. 실수로 X 를 누르면 작업이 전부 날아간다.
+    // 창을 닫으려 할 때 한 번 가로챈다. 몇 시간짜리 작업을 걸어두고
+    // 실수로 X 를 누르면 그동안 만든 게 전부 날아간다.
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
   }
 
@@ -57,8 +62,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 창을 닫아도 되는지 판단한다.
   ///
-  /// 만들던 중이거나 줄 서 있는 작업(일시정지 포함)이 있으면 물어본다.
-  /// 대기열이 비었거나 전부 끝났으면 묻지 않고 닫는다.
+  /// 만들던 중이거나 줄 서 있는 작업이 있으면 물어본다.
+  /// 일시정지도 "진행 중"이다 — 멈춰 있을 뿐 끝난 게 아니다.
+  /// 대기열이 비었거나 전부 끝났으면 묻지 않고 그냥 닫는다.
   Future<AppExitResponse> _onExitRequested() async {
     final state = widget.state;
     if (!state.hasUnfinishedWork) return AppExitResponse.exit;
@@ -70,6 +76,47 @@ class _HomeScreenState extends State<HomeScreen> {
     // 남은 대기열을 적어 두고 ffmpeg 을 직접 끝낸 뒤에 닫는다.
     await state.prepareForExit();
     return AppExitResponse.exit;
+  }
+
+  /// 켤 때 업데이트 확인. 새 판이 있으면 설정에 따라 바로 업데이트하거나,
+  /// 팝업을 띄우거나, 버튼만 노랗게 둔다. 다른 질문 창이 떠 있으면 닫힐
+  /// 때까지 기다린다.
+  Future<void> _startupUpdate() async {
+    final s = widget.state;
+    final note = s.updateLaunchNote;
+    if (note != null && mounted) {
+      final ok = note == 'updated';
+      final d = Dim.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? '새 판으로 업데이트했습니다. (버전 ${appVersionLabel()})'
+                : '업데이트하지 못했습니다. 다음에 켤 때 다시 확인합니다.',
+            style: TextStyle(fontSize: d.px(17)),
+          ),
+          backgroundColor: ok ? AppColors.success : AppColors.danger,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    }
+    await Future<void>.delayed(const Duration(seconds: 4));
+    if (!mounted) return;
+    final r = await s.checkForUpdate();
+    if (r != UpdateCheck.available || !mounted) return;
+    // 방금 업데이트에 실패하고 켜진 것이면 자동으로 다시 하지 않고 묻는다
+    // (관리자 확인 창을 거절했는데 켤 때마다 또 뜨면 곤란하다).
+    final auto = s.updateAuto && note != 'failed';
+    if (!auto && s.updateNoPopup) return;
+    while (mounted && (ModalRoute.of(context)?.isCurrent == false)) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (!mounted) return;
+    if (auto && s.queueActive) {
+      // 만드는 중이면 기다리지 않고 버튼만 노랗게 둔다(다음에 켤 때 다시).
+      return;
+    }
+    await showUpdateDialog(context, s, auto: auto);
   }
 
   Future<bool> _confirmExit(BuildContext context, AppState state) async {
@@ -168,11 +215,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 대기열에 넣은 뒤 화면 맨 위로 올린다.
   ///
-  /// 맨 위에서는 대기열과 "만드는 중에도 계속 추가할 수 있다"는 안내가 함께 보인다.
+  /// 맨 위에서는 대기열과 "만드는 중에도 계속 추가할 수 있다"는 안내가
+  /// 함께 보인다. 방금 건 작업이 어디로 갔는지, 다음에 뭘 할 수 있는지가
+  /// 한눈에 들어온다.
   ///
-  /// 프레임을 한 번 넘기고 움직이는 이유 — 대기열에 넣는 순간 목록이 비워져
-  /// 내용 높이가 줄어든다. 같은 프레임에서 애니메이션을 걸면 줄어든 높이에
-  /// 맞춰 위치가 다시 잡히면서 중간에서 멈춘다. 새 배치가 끝난 뒤에 올려야 한다.
+  /// 프레임을 한 번 넘기고 움직이는 이유 — 대기열에 넣는 순간 목록이
+  /// 비워지면서 내용 높이가 확 줄어든다. 같은 프레임에서 애니메이션을 걸면
+  /// 줄어든 높이에 맞춰 위치가 다시 잡히면서 중간(영상 추가 메뉴 근처)에서
+  /// 멈춰 버린다. 새 배치가 끝난 뒤에 올려야 끝까지 올라간다.
   void _scrollToTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
@@ -185,7 +235,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// 작업표시줄 아이콘에도 진행률을 그린다.
-  /// 창을 최소화해 두어도 진행 상황이 보인다.
+  /// 두 시간짜리 작업에서 창을 최소화해 두어도 진행 상황이 보인다.
   bool _askingShortcut = false;
   bool _askingRestore = false;
 
@@ -253,7 +303,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final s = widget.state;
 
     // 진단용: 환경 변수 VIDEOJOIN_DEBUG_EDIT 를 주고 영상 파일과 함께 띄우면
-    // 첫 영상의 손보기 창이 클릭 없이 바로 열린다.
+    // 첫 영상의 손보기 창이 바로 열린다. 화면을 자동 클릭으로 검증하다가
+    // 엉뚱한 버튼이 눌린 적이 있어서, 클릭 없이 창을 띄우는 길을 둔다.
     if (editorDebugEnabled &&
         !_debugEditOpened &&
         !s.loading &&
@@ -267,6 +318,13 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
 
+    // 켤 때 한 번 새 판을 확인한다(몇 초 뒤, 시작을 느리게 하지 않게).
+    if (s.initialized && s.fatalError == null && !_updateStarted && mounted) {
+      _updateStarted = true;
+      unawaited(_startupUpdate());
+    }
+
+    // 지난번에 끝내지 못한 작업이 있으면 이어서 할지 먼저 물어본다.
     if (s.pendingRestoreCount > 0 && !_askingRestore && mounted) {
       _askingRestore = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -353,6 +411,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // --- 설정 화면 -------------------------------------------------------------
+
   Widget _buildSetup(BuildContext context, AppState state) {
     final d = Dim.of(context);
 
@@ -390,8 +450,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             _ShutdownBanner(state: state),
                             SizedBox(height: d.gap),
                           ],
-                          // 대기열은 언제나 맨 위에 있다. 만드는 동안에도 아래에서
-                          // 다음 묶음을 준비할 수 있다.
+                          // 대기열은 언제나 맨 위에 있다. 영상이 만들어지는
+                          // 동안에도 아래에서 다음 묶음을 준비할 수 있다.
                           QueuePanel(state: state),
                           if (state.clips.isEmpty)
                             _buildEmptyState(context, state)
@@ -404,7 +464,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             SizedBox(height: d.gap),
                             _buildSummaryAndStart(context, state),
                           ],
-                          const Signature(),
+                          Signature(beside: UpdateButton(state: state)),
                         ],
                       ),
                     ),
@@ -496,7 +556,8 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ] else ...[
               // 뒤에서 영상이 만들어지는 중이라면, 기다리지 않고 다음 묶음을
-              // 준비해도 된다는 걸 알려 준다.
+              // 준비해도 된다는 걸 알려 준다. 이걸 모르고 끝날 때까지
+              // 기다리는 경우가 있었다.
               if (state.queueActive) ...[
                 Container(
                   padding: EdgeInsets.symmetric(
@@ -613,6 +674,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // --- ① 영상 넣기 -----------------------------------------------------------
+
   Widget _buildStep1(BuildContext context, AppState state) {
     final d = Dim.of(context);
 
@@ -643,7 +706,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           // 끌어다 놓기와 버튼이 같은 일을 한다는 걸 '또는' 으로 묶어 보여준다.
           // 좌우로 떨어뜨려 놓으면 서로 다른 기능처럼 읽힌다.
-          // 좁으면 버튼들이 다음 줄로 내려간다.
+          // 좁으면 버튼들이 다음 줄로 내려간다(한 줄에 두면 넘친다).
           Align(
             alignment: Alignment.centerLeft,
             child: Wrap(
@@ -743,12 +806,16 @@ class _HomeScreenState extends State<HomeScreen> {
     if (dir != null) await state.addPaths([dir]);
   }
 
-  // 목록 저장 / 불러오기 버튼은 화면에서 뺐다. 엔진 쪽(AppState.saveJobList /
-  // loadJobList, joblist_file.dart)은 남아 있다.
+  // 목록 저장 / 불러오기는 화면에서 뺐다.
+  // 매번 다른 영상을 다루니 다시 불러올 일이 거의 없고, "목록을 파일로
+  // 저장한다"는 개념 자체가 낯설어서 자리만 차지했다.
+  // 엔진 쪽(AppState.saveJobList / loadJobList, joblist_file.dart)은 남아 있으니
+  // 필요해지면 버튼만 다시 붙이면 된다.
 
   /// 첫 실행에 바탕화면 바로가기를 만들지 물어본다.
   ///
-  /// 대답이 무엇이든 다시 묻지 않는다(바로가기를 일부러 지운 사람에게 계속 권하지 않게).
+  /// 대답이 무엇이든 다시 묻지 않는다. 매번 물으면 성가시고,
+  /// 나중에 바로가기를 일부러 지운 사람에게 계속 권하는 꼴이 된다.
   Future<void> _askDesktopShortcut() async {
     final state = widget.state;
     final d = Dim.of(context);
@@ -806,7 +873,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// 같은 이름의 파일을 덮어쓰기 전에 확인받는다.
   ///
-  /// 기존 파일의 날짜와 크기를 같이 보여 줘서 지워도 되는지 판단하게 한다.
+  /// 기존 파일의 날짜와 크기를 같이 보여 준다. 그래야 "지워도 되는 것인지"를
+  /// 사용자가 판단할 수 있다.
   Future<bool> _confirmOverwrite(BuildContext context, AppState state) async {
     final d = Dim.of(context);
     final s = state.buildSettings();
@@ -970,6 +1038,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // --- ② 순서 정하기 ---------------------------------------------------------
+
   Widget _buildStep2(BuildContext context, AppState state) {
     final d = Dim.of(context);
     final plan = state.plan;
@@ -1017,6 +1087,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // --- ③ 설정 ----------------------------------------------------------------
+
   Widget _buildStep3(BuildContext context, AppState state) {
     final d = Dim.of(context);
     return SectionCard(
@@ -1034,6 +1106,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  // --- 요약 + 실행 -----------------------------------------------------------
 
   Widget _buildSummaryAndStart(BuildContext context, AppState state) {
     final d = Dim.of(context);
@@ -1082,7 +1156,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       ? '${state.encoders.gpuLabel} 그래픽카드로 처리'
                       : 'CPU 로 처리'),
           ),
-          // 저장해 둔 폴더(outputDir)가 아니라 실제로 쓰이는 값을 보여줘야 한다.
+          // 실제로 쓰이는 값을 보여줘야 한다.
+          // 저장해 둔 폴더(outputDir)와 실제 저장 폴더가 다를 수 있다.
           SummaryRow(
             label: '저장 위치',
             value: '${state.effectiveOutputName}.mp4',
@@ -1129,7 +1204,8 @@ class _HomeScreenState extends State<HomeScreen> {
           SizedBox(height: d.gap),
           // 원본 화질을 그대로 유지하는 것이 기본값이라, 작은 영상이 섞여 있으면
           // 그 영상들이 큰 규격에 맞춰지면서 전체 용량이 늘어난다.
-          // 정상 동작이지만 당황스러운 숫자라 이유와 줄이는 방법을 한 줄로 알려준다.
+          // 이건 정상 동작이지만 사용자 입장에서는 당황스러운 숫자다.
+          // 왜 그런지와 어떻게 줄이는지를 한 줄로 알려준다.
           if (!state.useLossless && saved < -15) ...[
             NoticeBar.caution(
               '합친 뒤 용량이 원본보다 커집니다.',
@@ -1144,7 +1220,8 @@ class _HomeScreenState extends State<HomeScreen> {
             SizedBox(height: d.gap),
           ],
           // 대기열에 넣으면 곧바로 처리가 시작된다.
-          // 이미 만들고 있는 중이면 그 뒤에 줄을 선다.
+          // 이미 만들고 있는 중이면 그 뒤에 줄을 선다 — 사용자는 기다릴
+          // 필요 없이 계속 다음 묶음을 준비할 수 있다.
           BigButton(
             label: state.queueActive ? '대 기 열 에  추 가' : '영 상  합 치 기',
             sublabel: state.queueActive
@@ -1342,7 +1419,8 @@ class _Header extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          // 글자 크기 조절. 자동 보정 뒤에도 작으면 직접 키울 수 있어야 한다.
+          // 글자 크기 조절. 4K 자동 보정으로 대부분 해결되지만
+          // 그래도 작다고 느끼면 사용자가 직접 키울 수 있어야 한다.
           Text(
             '글자 크기',
             style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),

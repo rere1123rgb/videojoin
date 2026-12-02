@@ -57,8 +57,8 @@ String appVersionLabel() {
 
 /// 서명·숨은 인사 문구. 소스에 적지 않고 빌드할 때 넣는다.
 ///
-/// 문구는 저장소에 없는 `personal.json` 에 두고 `build_release.ps1` 이
-/// `--dart-define-from-file=personal.json` 으로 넘긴다(`-Web` 빌드는 넘기지 않음).
+/// 문구는 저장소에 없는 별도 json 에 두고 빌드 스크립트가
+/// `--dart-define-from-file` 로 넘긴다(공개판 빌드는 넘기지 않음).
 ///   {"VJ_AUTHOR": "만든 사람 : ...", "VJ_CHEER": "..."}
 /// 값이 없으면 서명 자리에는 버전만 나온다.
 const String kAuthorLine = String.fromEnvironment('VJ_AUTHOR');
@@ -73,10 +73,14 @@ class Signature extends StatefulWidget {
   final String author;
   final String cheer;
 
+  /// 버전 바로 옆에 붙는 것(업데이트 버튼).
+  final Widget? beside;
+
   const Signature({
     super.key,
     this.author = kAuthorLine,
     this.cheer = kCheerText,
+    this.beside,
   });
 
   @override
@@ -133,6 +137,10 @@ class _SignatureState extends State<Signature> {
                 letterSpacing: 0.2,
               ),
             ),
+            if (widget.beside != null) ...[
+              SizedBox(width: d.px(8)),
+              widget.beside!,
+            ],
             SizedBox(width: d.px(14)),
           ],
           if (widget.author.isNotEmpty)

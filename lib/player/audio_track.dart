@@ -51,8 +51,13 @@ class WavInfo {
   final int channels;
   final int bitsPerSample;
 
-  const WavInfo(this.dataOffset, this.dataBytes, this.sampleRate, this.channels,
-      this.bitsPerSample);
+  const WavInfo(
+    this.dataOffset,
+    this.dataBytes,
+    this.sampleRate,
+    this.channels,
+    this.bitsPerSample,
+  );
 }
 
 /// 원본 영상에서 소리를 뽑아 WAV 로 두고, 파형을 계산한다.
@@ -83,7 +88,8 @@ class AudioPrep {
   static int extractCount = 0;
 
   static Directory cacheDirectory() {
-    final base = Platform.environment['LOCALAPPDATA'] ??
+    final base =
+        Platform.environment['LOCALAPPDATA'] ??
         Platform.environment['APPDATA'] ??
         Directory.systemTemp.path;
     final dir = Directory(p.join(base, 'videojoin', 'audio'));
@@ -100,7 +106,8 @@ class AudioPrep {
 
   /// frame_grabber.dart 와 같은 방식의 키. 파일이 바뀌면(크기·수정 시각) 새로 뽑는다.
   static String fileKey(VideoSpec spec) {
-    final src = '${spec.path}|${spec.fileSize}|'
+    final src =
+        '${spec.path}|${spec.fileSize}|'
         '${spec.fileModified.millisecondsSinceEpoch}';
     var hash = 0x811c9dc5;
     for (final unit in utf8.encode(src)) {
@@ -130,7 +137,10 @@ class AudioPrep {
   }
 
   Future<AudioTrack?> _prepare(
-      VideoSpec spec, String wavPath, int buckets) async {
+    VideoSpec spec,
+    String wavPath,
+    int buckets,
+  ) async {
     final wav = File(wavPath);
     // 다른 호출이 이 wav 를 뽑는 중이면 끝나기를 기다린 뒤 캐시를 쓴다.
     final running = _extracting[wavPath];
@@ -227,6 +237,94 @@ class AudioPrep {
     );
   }
 
+  static final Map<String, Future<AudioTrack?>> _speedFlight = {};
+
+  /// 빨리 보기용 소리. [base] 를 음 높이는 그대로 두고 [speed] 배 빠르게 만든
+  /// WAV(atempo). 시각은 원본 시각 ÷ 속도다. 한 번 만들면 캐시에 둔다(원본 WAV
+  /// 옆, 같은 이름 + `_x2`). 실패하면 null — 그때는 소리 없이 빨리 본다.
+  Future<AudioTrack?> prepareSpeed(AudioTrack base, double speed) {
+    final tag = speed == speed.roundToDouble()
+        ? speed.toStringAsFixed(0)
+        : speed.toString();
+    final wavPath = base.wavPath.replaceFirst(RegExp(r'\.wav$'), '_x$tag.wav');
+    final existing = _speedFlight[wavPath];
+    if (existing != null) return existing;
+    final f = _prepareSpeed(
+      base,
+      speed,
+      wavPath,
+    ).catchError((Object _) => null);
+    _speedFlight[wavPath] = f;
+    f.whenComplete(() => _speedFlight.remove(wavPath));
+    return f;
+  }
+
+  Future<AudioTrack?> _prepareSpeed(
+    AudioTrack base,
+    double speed,
+    String wavPath,
+  ) async {
+    final wav = File(wavPath);
+    if (!(wav.existsSync() && wav.lengthSync() > 44)) {
+      final part = File('$wavPath.part');
+      try {
+        if (part.existsSync()) part.deleteSync();
+      } on Object {
+        // 아래 ffmpeg 이 실패하면 null.
+      }
+      final res = await runCaptured(
+        tools.ffmpegPath,
+        [
+          '-hide_banner',
+          '-nostdin',
+          '-v',
+          'error',
+          '-y',
+          '-i',
+          base.wavPath,
+          '-af',
+          'atempo=$speed',
+          '-ac',
+          '1',
+          '-ar',
+          '$sampleRate',
+          '-c:a',
+          'pcm_s16le',
+          '-f',
+          'wav',
+          part.path,
+        ],
+        timeout: const Duration(minutes: 10),
+        onStarted: ProcessGuard.attach,
+      );
+      if (!res.ok || !part.existsSync() || part.lengthSync() <= 44) {
+        try {
+          if (part.existsSync()) part.deleteSync();
+        } on Object {
+          // 무시
+        }
+        return null;
+      }
+      if (wav.existsSync()) wav.deleteSync();
+      part.renameSync(wavPath);
+    }
+    final raf = wav.openSync();
+    try {
+      final info = parseHeader(raf);
+      if (info == null) return null;
+      return AudioTrack(
+        wavPath: wavPath,
+        durationSec: info.dataBytes / (info.sampleRate * info.channels * 2),
+        peaks: const [],
+        dataOffset: info.dataOffset,
+        dataBytes: info.dataBytes,
+        sampleRate: info.sampleRate,
+      );
+    } finally {
+      raf.closeSync();
+    }
+  }
+
   /// WAV 머리말을 읽는다. 16비트 PCM 이 아니면 null.
   ///
   /// RIFF 조각을 순서대로 건너뛰며 'fmt ' 와 'data' 를 찾는다. 조각 크기가
@@ -279,8 +377,9 @@ class AudioPrep {
   /// 클로저를 정적 함수 안에서 만든다. async 메서드 안에서 만들면 그 메서드의
   /// 다른 지역 변수까지 붙잡혀 isolate 로 못 보내는 일이 생긴다.
   static Future<(WavInfo, List<double>)?> _analyzeInIsolate(
-          String path, int buckets) =>
-      Isolate.run(() => _analyze(path, buckets));
+    String path,
+    int buckets,
+  ) => Isolate.run(() => _analyze(path, buckets));
 
   /// 파일 전체를 훑어 칸마다 가장 큰 |샘플| 을 구한다. 별도 isolate 에서 돈다.
   static (WavInfo, List<double>)? _analyze(String path, int buckets) {
@@ -361,7 +460,8 @@ class AudioPrep {
         files.add(e);
       }
       files.sort(
-          (a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+      );
       var used = 0;
       for (final f in files) {
         int size;

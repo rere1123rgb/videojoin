@@ -62,14 +62,18 @@ extension AppStateQueueStore on AppState {
             edit: AppState._fitEdit(sj.clips[i].edit, specs[i]),
           ),
       ];
-      queue.add(QueuedJob(
-        id: 'q${_jobSeq++}',
-        clips: items,
-        settings: sj.settings,
-        plan: JobPlan.analyze(items,
+      queue.add(
+        QueuedJob(
+          id: 'q${_jobSeq++}',
+          clips: items,
+          settings: sj.settings,
+          plan: JobPlan.analyze(
+            items,
             smoothTransitions: sj.settings.smoothTransitions,
-            fadeEnds: sj.settings.fadeEnds),
-      ));
+            fadeEnds: sj.settings.fadeEnds,
+          ),
+        ),
+      );
     }
 
     _saveQueue();
@@ -177,8 +181,9 @@ extension AppStateQueueStore on AppState {
   /// 중간 파일이 남아 있으면 이어서 진행된다.
   void retryJob(String id) {
     for (final j in queue) {
-      if (j.id == id && (j.status == QueuedStatus.failed ||
-          j.status == QueuedStatus.skipped)) {
+      if (j.id == id &&
+          (j.status == QueuedStatus.failed ||
+              j.status == QueuedStatus.skipped)) {
         j.status = QueuedStatus.waiting;
         j.errorMessage = null;
         j.progress = 0;

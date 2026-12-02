@@ -30,7 +30,8 @@ class JobListFile {
 
   /// 경로와 회전 각도만 돌려준다. 스펙은 파일이 바뀌었을 수 있으니 호출한 쪽에서 다시 probe 한다.
   static Future<List<({String path, int rotation, ClipEdit edit})>> load(
-      String path) async {
+    String path,
+  ) async {
     final bytes = await File(path).readAsBytes();
     final text = utf8.decode(bytes, allowMalformed: true);
     final json = jsonDecode(text) as Map<String, dynamic>;
