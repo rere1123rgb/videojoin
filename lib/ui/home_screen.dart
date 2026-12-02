@@ -15,6 +15,7 @@ import '../engine/transitions.dart';
 import '../engine/updater.dart';
 import '../state/app_state.dart';
 import 'editor/editor_debug.dart';
+import 'editor/parts/editor_chrome.dart' show ZoomControl;
 import 'theme.dart';
 import 'update_dialog.dart';
 import 'widgets/clip_editor.dart';
@@ -1419,69 +1420,12 @@ class _Header extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          // 글자 크기 조절. 4K 자동 보정으로 대부분 해결되지만
-          // 그래도 작다고 느끼면 사용자가 직접 키울 수 있어야 한다.
-          Text(
-            '글자 크기',
-            style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),
-          ),
-          SizedBox(width: d.px(10)),
-          _ScaleButton(
-            label: '작게',
-            selected: state.uiScaleBoost <= 1.0,
-            onTap: () => state.setUiScaleBoost(1.0),
-          ),
-          SizedBox(width: d.px(6)),
-          _ScaleButton(
-            label: '보통',
-            selected: state.uiScaleBoost > 1.0 && state.uiScaleBoost < 1.3,
-            onTap: () => state.setUiScaleBoost(1.15),
-          ),
-          SizedBox(width: d.px(6)),
-          _ScaleButton(
-            label: '크게',
-            selected: state.uiScaleBoost >= 1.3,
-            onTap: () => state.setUiScaleBoost(1.35),
+          // 창 전체의 글자·버튼 크기(편집 창의 화면 배율과 같은 모양).
+          ZoomControl(
+            zoom: state.uiScaleBoost,
+            onZoom: state.setUiScaleBoost,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ScaleButton extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ScaleButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final d = Dim.of(context);
-    return Material(
-      color: selected ? AppColors.primary : const Color(0xFFEDF1F5),
-      borderRadius: BorderRadius.circular(d.px(8)),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(d.px(8)),
-        child: Container(
-          height: d.px(40),
-          padding: EdgeInsets.symmetric(horizontal: d.px(14)),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: d.px(16),
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.text,
-            ),
-          ),
-        ),
       ),
     );
   }

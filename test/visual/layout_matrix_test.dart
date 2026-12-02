@@ -62,7 +62,7 @@ class Env {
 List<Env> _envs() {
   final out = <Env>[];
   void screen(String name, double sw, double sh) {
-    final auto = (sw / 1920.0).clamp(1.0, 1.6);
+    final auto = (sw / 1920.0).clamp(0.7, 1.6);
     final ww = sw, wh = sh - 48;
     final w = math.min(1280.0 * auto, ww * 0.92).roundToDouble();
     final h = math.min(940.0 * auto, wh * 0.92).roundToDouble();
@@ -81,7 +81,7 @@ List<Env> _envs() {
   return out;
 }
 
-const _boosts = {'작게': 1.0, '보통': 1.15, '크게': 1.35};
+const _boosts = {'80%': 0.8, '100%': 1.0, '135%': 1.35};
 
 Future<void> _loadFont(String family, List<String> files) async {
   final loader = FontLoader(family);
