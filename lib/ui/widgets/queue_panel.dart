@@ -122,7 +122,7 @@ class QueuePanel extends StatelessWidget {
             ),
             SizedBox(height: d.px(6)),
             Text(
-              '남은 작업 전체 ${(state.queueProgress * 100).toStringAsFixed(0)}%',
+              '전체 진행 ${(state.queueProgress * 100).toStringAsFixed(0)}%',
               style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),
             ),
           ],
@@ -319,15 +319,20 @@ class _JobRow extends StatelessWidget {
             ],
             // [문제 보고] 를 눌러 폴더가 열려도 무엇을 하라는 건지 모를 수 있다.
             // 무엇을 해야 하는지 한 줄로 적어 둔다.
-            SizedBox(height: d.px(6)),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '[문제 보고]를 누르면 기록 폴더가 열립니다. '
-                '그 안의 가장 최근 파일을 만든 사람에게 전해 주세요.',
-                style: TextStyle(fontSize: d.px(14), color: AppColors.textSub),
+            if (job.reportable) ...[
+              SizedBox(height: d.px(6)),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '[문제 보고]를 누르면 기록 폴더가 열립니다. '
+                  '그 안의 가장 최근 파일을 만든 사람에게 전해 주세요.',
+                  style: TextStyle(
+                    fontSize: d.px(14),
+                    color: AppColors.textSub,
+                  ),
+                ),
               ),
-            ),
+            ],
           ],
         ],
       ),
@@ -572,12 +577,16 @@ class _JobRow extends StatelessWidget {
             icon: Icons.edit_outlined,
             onPressed: () => _edit(context),
           ),
-          SizedBox(width: d.px(8)),
-          OutlineButton(
-            label: '문제 보고',
-            icon: Icons.bug_report_outlined,
-            onPressed: state.openLogFolder,
-          ),
+          // 원인을 모르는 오류일 때만. 공간 부족·파일 없음처럼 고칠 수 있는
+          // 실패나 직접 [중지] 한 작업에는 띄우지 않는다.
+          if (job.status == QueuedStatus.failed && job.reportable) ...[
+            SizedBox(width: d.px(8)),
+            OutlineButton(
+              label: '문제 보고',
+              icon: Icons.bug_report_outlined,
+              onPressed: state.openLogFolder,
+            ),
+          ],
         ];
     }
   }

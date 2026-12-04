@@ -220,7 +220,7 @@ class EditorPreview extends StatelessWidget {
                         borderRadius: BorderRadius.circular(d.px(6)),
                       ),
                       child: Text(
-                        '${previewSpeedLabel(c.speed)}속'
+                        '미리보기 ${previewSpeedLabel(c.speed)}속'
                         '${c.speedAudioLoading && here.speed == 1.0 ? '  ·  소리 준비 중' : ''}',
                         style: TextStyle(
                           color: Colors.white,

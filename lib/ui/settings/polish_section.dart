@@ -24,15 +24,19 @@ class PolishSection extends StatelessWidget {
     final pol = state.polish;
     final summary = summaryOf(pol);
     final on = pol.any;
+    // 다른 설정(흰 카드)과 구분되게: 옅은 회색 바탕 + 왼쪽 굵은 줄. 강조하지는 않는다.
+    // 한쪽만 있는 테두리에는 둥근 모서리를 줄 수 없어서 바깥에서 둥글게 자른다.
     return Material(
-      color: on ? AppColors.primaryLight : AppColors.surface,
+      color: AppColors.surface2,
       borderRadius: BorderRadius.circular(d.radius),
+      clipBehavior: Clip.antiAlias,
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(d.radius),
-          border: Border.all(
-            color: on ? AppColors.primary : AppColors.border,
-            width: 1.5,
+          border: Border(
+            left: BorderSide(
+              color: on ? AppColors.primary : AppColors.borderStrong,
+              width: d.px(5),
+            ),
           ),
         ),
         child: Column(
@@ -55,6 +59,11 @@ class PolishSection extends StatelessWidget {
                         runSpacing: d.px(2),
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          Icon(
+                            Icons.auto_fix_normal,
+                            size: d.px(22),
+                            color: AppColors.textSub,
+                          ),
                           Text(
                             '더 다듬기',
                             style: TextStyle(
@@ -107,7 +116,7 @@ class PolishSection extends StatelessWidget {
               _CheckRow(
                 on: pol.stabilize,
                 title: '흔들림 줄이기',
-                note: '만드는 시간이 2~3배 늘고, 화면 가장자리가 조금 잘립니다',
+                note: '만드는 시간이 몇 배로 늘고, 화면 가장자리가 조금 잘립니다',
                 onTap: () =>
                     state.setPolish(pol.copyWith(stabilize: !pol.stabilize)),
               ),

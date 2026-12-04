@@ -94,11 +94,7 @@ class _FxMenu extends StatelessWidget {
             ),
           ),
           Flexible(
-            child: Wrap(
-              spacing: d.px(6),
-              runSpacing: d.px(6),
-              children: pills,
-            ),
+            child: Wrap(spacing: d.px(6), runSpacing: d.px(6), children: pills),
           ),
         ],
       ),
@@ -177,7 +173,7 @@ class _FxMenu extends StatelessWidget {
                     onTap: on(() => c.setBrightness(b)),
                   ),
               ]),
-              row('속도', [
+              row('영상 속도', [
                 for (final v in EditorAdjustRow.speedChoices)
                   Pill(
                     label: speedLabel(v),

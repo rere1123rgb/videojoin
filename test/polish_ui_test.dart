@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -14,9 +15,11 @@ import 'package:videojoin/engine/planner.dart';
 import 'package:videojoin/engine/still_finder.dart';
 import 'package:videojoin/state/app_state.dart';
 import 'package:videojoin/ui/editor/clip_editor_dialog.dart';
+import 'package:videojoin/ui/editor/parts/editor_buttons.dart';
 import 'package:videojoin/ui/theme.dart';
 import 'package:videojoin/ui/widgets/bulk_actions.dart';
 import 'package:videojoin/ui/widgets/clip_list.dart';
+import 'package:videojoin/ui/widgets/common.dart';
 import 'package:videojoin/ui/widgets/settings_panel.dart';
 
 VideoSpec _spec(String path) => VideoSpec(
@@ -149,7 +152,9 @@ void main() {
       for (var t = 0.0; t <= len; t += 5) StillSample(t, 0.2, 120),
     ];
 
-    testWidgets('멈춘 장면 결과 창: 미리 채운 캐시만으로 개수를 보여 주고 열기가 편집 창을 연다', (tester) async {
+    testWidgets('멈춘 장면 결과 창: 미리 채운 캐시만으로 개수를 보여 주고 열기가 편집 창을 연다', (
+      tester,
+    ) async {
       bigView(tester);
       // ffmpeg 를 쓰지 않도록 없는 파일·없는 실행 파일로 꾸민다.
       final s = AppState()
@@ -184,6 +189,105 @@ void main() {
       expect(find.byType(ClipEditorDialog), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
+      s.dispose();
+    });
+
+    testWidgets('찾는 기준(10초·30초·5분)을 고르면 결과·편집 창이 그 기준을 쓴다', (tester) async {
+      bigView(tester);
+      final s = AppState()
+        ..tools = const FFTools(
+          ffmpegPath: 'C:/nowhere/ffmpeg.exe',
+          ffprobePath: 'C:/nowhere/ffprobe.exe',
+        );
+      s.clips.add(ClipItem(id: 'a', spec: _spec('C:/v/a.mp4')));
+      // 20초만 멈춤: 30초 기준이면 없음, 10초 기준이면 1곳.
+      StillFinder.cache[StillFinder.keyOf(s.clips[0].spec)] = [
+        ...still(20),
+        for (var t = 25.0; t <= 90; t += 5) StillSample(t, 30, 120),
+      ];
+      await tester.pumpWidget(host(s, () => ClipList(state: s)));
+      expect(s.stillMinSec, 30);
+      bool sel(String key) =>
+          tester.widget<Pill>(find.byKey(ValueKey(key))).selected;
+      expect(sel('bulk-still-min-30'), isTrue);
+
+      await tester.tap(find.text('멈춘 장면 찾기'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('멈춘 장면이 없습니다'), findsOneWidget);
+      await tester.tap(find.text('닫기'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.tap(find.byKey(const ValueKey('bulk-still-min-10')));
+      await tester.pump();
+      expect(s.stillMinSec, 10);
+      expect(sel('bulk-still-min-10'), isTrue);
+      expect(sel('bulk-still-min-30'), isFalse);
+
+      await tester.tap(find.text('멈춘 장면 찾기'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('멈춘 장면 1곳 (합계 0:20)'), findsOneWidget);
+      await tester.tap(find.text('열기'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      // 편집 창도 10초 기준으로 시작한다.
+      expect(find.text('멈춘 장면 1곳'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+
+      s.dispose();
+    });
+
+    test('찾는 기준은 다시 켜도 기억한다', () async {
+      final a = AppState();
+      await a.init();
+      expect(a.stillMinSec, 30);
+      await a.setStillMinSec(300);
+      a.dispose();
+      final b = AppState();
+      await b.init();
+      expect(b.stillMinSec, 300);
+      b.dispose();
+    });
+
+    testWidgets('버튼 안에 [?] 가 있고, 버튼에 마우스를 올리면 설명이 뜬다', (tester) async {
+      bigView(tester);
+      final s = AppState();
+      s.clips.add(ClipItem(id: 'a', spec: _spec('C:/v/a.mp4')));
+      await tester.pumpWidget(host(s, () => BulkActionsRow(state: s)));
+      // [?] 는 버튼 안에 있다(따로 떨어진 네모가 아님).
+      for (final label in ['멈춘 장면 찾기', '처음·끝 자동 다듬기']) {
+        final btn = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(OutlineButton),
+        );
+        expect(
+          find.descendant(of: btn, matching: find.byType(HelpMark)),
+          findsOneWidget,
+        );
+      }
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('멈춘 장면 찾기')));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(HelpTexts.stillsAll), findsOneWidget);
+      // 설명이 버튼을 가리지 않는다.
+      final btnRect = tester.getRect(
+        find.ancestor(
+          of: find.text('멈춘 장면 찾기'),
+          matching: find.byType(OutlineButton),
+        ),
+      );
+      final tipRect = tester.getRect(find.text(HelpTexts.stillsAll));
+      expect(btnRect.overlaps(tipRect), isFalse, reason: '$btnRect / $tipRect');
+      await mouse.moveTo(tester.getCenter(find.text('처음·끝 자동 다듬기')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(HelpTexts.autoTrimAll), findsOneWidget);
+      await mouse.moveTo(Offset.zero);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
       s.dispose();
     });
 

@@ -13,6 +13,7 @@ Future<void> showUpdateDialog(
   BuildContext context,
   AppState state, {
   bool auto = false,
+  bool atStartup = false,
 }) {
   final scale = Dim.of(context).scale;
   return showDialog<void>(
@@ -20,7 +21,7 @@ Future<void> showUpdateDialog(
     barrierDismissible: false,
     builder: (ctx) => UiScale(
       factor: scale,
-      child: _UpdateDialog(state: state, auto: auto),
+      child: _UpdateDialog(state: state, auto: auto, atStartup: atStartup),
     ),
   );
 }
@@ -28,7 +29,14 @@ Future<void> showUpdateDialog(
 class _UpdateDialog extends StatefulWidget {
   final AppState state;
   final bool auto;
-  const _UpdateDialog({required this.state, required this.auto});
+
+  /// 켤 때 뜬 것이면 [이 판 건너뛰기] 를 보인다.
+  final bool atStartup;
+  const _UpdateDialog({
+    required this.state,
+    required this.auto,
+    this.atStartup = false,
+  });
 
   @override
   State<_UpdateDialog> createState() => _UpdateDialogState();
@@ -193,26 +201,13 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 const Divider(height: 1),
                 SizedBox(height: d.px(6)),
                 _Check(
-                  label: '켤 때 업데이트 확인하지 않기',
-                  note: '인터넷에 접속하지 않습니다. 버전 옆 [업데이트] 버튼을 누를 때만 확인합니다',
+                  label: '켤 때 업데이트 체크하지 않기',
+                  note: '켤 때 인터넷에 접속하지 않습니다. 버전 옆 [업데이트] 버튼을 누를 때만 확인합니다',
                   value: s.updateNoCheck,
                   onChanged: busy ? null : (v) => s.setUpdateNoCheck(v),
                 ),
-                // 아래 둘은 켤 때 확인해야 쓰인다. 확인하지 않기를 켜면 값은 그대로
-                // 두고 흐리게만 한다(끄면 원래대로).
-                _Check(
-                  label: '켤 때 업데이트 알림 띄우지 않기',
-                  // 자동이 켜져 있으면 묻지 않으므로 이 체크는 쓰이지 않는다.
-                  note: s.updateNoCheck
-                      ? '켤 때 확인하지 않으므로 쓰이지 않습니다'
-                      : s.updateAuto
-                      ? '자동 업데이트가 켜져 있어 쓰이지 않습니다'
-                      : '버전 옆 [업데이트] 버튼으로 직접 할 수 있습니다',
-                  value: s.updateNoPopup,
-                  onChanged: busy || s.updateAuto || s.updateNoCheck
-                      ? null
-                      : (v) => s.setUpdateNoPopup(v),
-                ),
+                // 자동 업데이트는 켤 때 확인해야 쓰인다. 체크하지 않기를 켜면 값은
+                // 그대로 두고 흐리게만 한다(끄면 원래대로).
                 _Check(
                   label: '자동으로 업데이트하기',
                   note: s.updateNoCheck
@@ -239,6 +234,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 TextButton(
                   onPressed: _recheck,
                   child: Text('다시 확인', style: TextStyle(fontSize: d.px(17))),
+                ),
+              // 켤 때 물은 것이면 이 판은 다시 묻지 않게 할 수 있다(버튼은 노란색 그대로).
+              if (available && widget.atStartup && !widget.auto)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          s.skipUpdateVersion(m.version);
+                          Navigator.pop(context);
+                        },
+                  child: Text('이 판 건너뛰기', style: TextStyle(fontSize: d.px(17))),
                 ),
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(context),

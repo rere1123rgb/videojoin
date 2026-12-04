@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:videojoin/engine/models.dart';
+import 'package:videojoin/engine/naming.dart';
 import 'package:videojoin/engine/planner.dart';
 import 'package:videojoin/engine/ffmpeg_tools.dart';
 import 'package:videojoin/engine/job_queue.dart';
@@ -330,6 +331,36 @@ void main() {
     });
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
 
+  Future<AppState> naming(WidgetTester tester, {required bool auto}) async {
+    late AppState s;
+    await tester.runAsync(() async {
+      s = await _base(samples);
+      await s.setAutoNaming(auto);
+      if (auto) await s.setAutoNameDate(NameDate.shot);
+      if (!auto) s.setOutputName('호숫가 산책');
+    });
+    return s;
+  }
+
+  testWidgets('이름 날짜 붙이기 켠 화면', (tester) async {
+    await _matrix(tester, '이름날짜', () => naming(tester, auto: true),
+        snapAll: true);
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('이름 직접 짓기 버튼 화면', (tester) async {
+    await _matrix(tester, '이름버튼', () => naming(tester, auto: false),
+        snapAll: true);
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('이름 형식 설정 창', (tester) async {
+    await _matrix(tester, '이름형식창', () => naming(tester, auto: true),
+        open: (t, s) async {
+      final f = find.text('형식 설정').first;
+      await t.ensureVisible(f);
+      await t.tap(f);
+    }, snapAll: true);
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
   testWidgets('바탕화면 아이콘 질문', (tester) async {
     await _matrix(tester, '아이콘질문', () async {
       late AppState s;
@@ -404,7 +435,7 @@ void main() {
     }, open: (t, s) async {
       final ctx = t.element(find.byType(HomeScreen));
       // ignore: unawaited_futures
-      showUpdateDialog(ctx, s);
+      showUpdateDialog(ctx, s, atStartup: true);
     });
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
 

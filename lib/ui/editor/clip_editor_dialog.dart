@@ -126,9 +126,53 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
     if (_c.apply()) Navigator.pop(context, EditorExit.close);
   }
 
-  void _cancel() {
+  /// [취소]: 바꾼 것이 있으면 버릴지 한 번 묻는다.
+  Future<void> _cancel() async {
     _c.stop();
-    Navigator.pop(context, EditorExit.close);
+    if (_c.hasUnsaved) {
+      final scale = Dim.of(context).scale;
+      final drop = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => UiScale(
+          factor: scale,
+          child: Builder(
+            builder: (ctx) {
+              final d = Dim.of(ctx);
+              return AlertDialog(
+                title: Text(
+                  '바꾼 것을 버릴까요?',
+                  style: TextStyle(
+                    fontSize: d.px(22),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text(
+                      '계속 손보기',
+                      style: TextStyle(fontSize: d.px(17)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(
+                      '버리기',
+                      style: TextStyle(
+                        fontSize: d.px(17),
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      if (drop != true || !mounted) return;
+    }
+    if (mounted) Navigator.pop(context, EditorExit.close);
   }
 
   /// [처음 상태로]: 전부 지우므로 한 번 물어본다. [되돌리기] 로 살릴 수 있다.
@@ -153,7 +197,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
               content: SizedBox(
                 width: d.px(480),
                 child: Text(
-                  '이 영상에서 자른 것·소리·밝기·회전을 모두 지웁니다.',
+                  '이 영상에서 바꾼 것(자르기·소리·밝기·속도·회전)을 모두 지웁니다. 잘못 눌렀으면 [되돌리기]로 살릴 수 있습니다.',
                   style: TextStyle(fontSize: d.px(17)),
                 ),
               ),

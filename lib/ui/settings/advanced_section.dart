@@ -69,8 +69,8 @@ class _GpuToggle extends StatelessWidget {
                 SizedBox(height: d.px(2)),
                 Text(
                   available
-                      ? '${state.encoders.gpuLabel} 감지됨 · 만드는 데 걸리는 시간이 줄어듭니다 (영상 속도는 그대로)'
-                      : '이 컴퓨터에서는 CPU 로 처리합니다 (만드는 시간이 더 걸립니다)',
+                      ? '${state.encoders.gpuLabel} 감지됨 · 만드는 데 걸리는 시간이 줄어듭니다'
+                      : '이 컴퓨터에서는 쓸 수 없습니다. 만드는 데 시간이 더 걸립니다',
                   style: TextStyle(
                     fontSize: d.px(15),
                     color: AppColors.textSub,

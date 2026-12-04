@@ -155,12 +155,16 @@ class OutlineButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color? color;
 
+  /// 있으면 글자 뒤에 [?] 를 붙이고, 마우스를 올리면 이 설명을 띄운다.
+  final String? help;
+
   const OutlineButton({
     super.key,
     required this.label,
     this.icon,
     required this.onPressed,
     this.color,
+    this.help,
   });
 
   @override
@@ -169,7 +173,7 @@ class OutlineButton extends StatelessWidget {
     final c = color ?? AppColors.text;
     final enabled = onPressed != null;
 
-    return Material(
+    final button = Material(
       color: AppColors.surface,
       borderRadius: BorderRadius.circular(d.radius),
       child: InkWell(
@@ -204,11 +208,17 @@ class OutlineButton extends StatelessWidget {
                   color: enabled ? c : AppColors.textFaint,
                 ),
               ),
+              if (help != null) ...[
+                SizedBox(width: d.px(8)),
+                const HelpMark(),
+              ],
             ],
           ),
         ),
       ),
     );
+    final h = help;
+    return h == null ? button : HelpTooltip(message: h, child: button);
   }
 }
 
@@ -545,4 +555,108 @@ class SummaryRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 버튼에 마우스를 올리면 뜨는 설명. 잘 보이도록 크고 진하게 그린다.
+class HelpTooltip extends StatelessWidget {
+  final String message;
+  final Widget child;
+
+  /// 버튼 높이(논리 px, 배율 적용 전). 설명은 버튼 위아래 바깥에 떠서
+  /// 버튼을 가리지 않는다.
+  final double targetHeight;
+
+  const HelpTooltip({
+    super.key,
+    required this.message,
+    required this.child,
+    this.targetHeight = 52,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return Tooltip(
+      message: message,
+      waitDuration: const Duration(milliseconds: 400),
+      showDuration: const Duration(seconds: 20),
+      preferBelow: true,
+      // 버튼 가운데에서 이만큼 떨어져 뜬다: 버튼 높이의 반 + 틈.
+      // 아래에 자리가 없으면 위로 뜨는데, 그때도 같은 거리라 가리지 않는다.
+      verticalOffset: d.px(targetHeight / 2 + 12),
+      constraints: BoxConstraints(maxWidth: d.px(520)),
+      padding: EdgeInsets.symmetric(horizontal: d.px(18), vertical: d.px(14)),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1F26),
+        borderRadius: BorderRadius.circular(d.px(10)),
+        border: Border.all(color: const Color(0xFFFFD54F), width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      textStyle: TextStyle(
+        fontSize: d.px(18),
+        color: Colors.white,
+        fontWeight: FontWeight.w500,
+        height: 1.5,
+      ),
+      child: MouseRegion(cursor: SystemMouseCursors.help, child: child),
+    );
+  }
+}
+
+/// 버튼 안 글자 뒤에 붙는 작은 네모 [?]. 설명이 있다는 표시.
+class HelpMark extends StatelessWidget {
+  final Color color;
+
+  const HelpMark({super.key, this.color = AppColors.textFaint});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return Container(
+      width: d.px(20),
+      height: d.px(20),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        border: Border.all(color: color.withValues(alpha: 0.7), width: 1.3),
+        borderRadius: BorderRadius.circular(d.px(4)),
+      ),
+      child: Text(
+        '?',
+        style: TextStyle(
+          fontSize: d.px(13),
+          fontWeight: FontWeight.w800,
+          color: color,
+          height: 1,
+        ),
+      ),
+    );
+  }
+}
+
+/// 도움말 문구(메인 창·편집 창 공용).
+class HelpTexts {
+  // 메인 창(모든 영상)과 편집 창(이 영상)은 같은 틀로 쓴다:
+  // 무엇을 찾는지 → 기준 → 찾은 뒤 할 수 있는 것.
+  static const stillsAll =
+      '모든 영상에서 화면이 거의 그대로이거나 까만 곳을 찾습니다. '
+      '찾는 기준(10초·30초·5분)보다 길게 이어진 곳만 찾습니다. '
+      '찾은 곳은 [열기]로 영상마다 보면서 빼거나 8배 빠르게 넘길 수 있습니다.';
+  static const stillsOne =
+      '이 영상에서 화면이 거의 그대로이거나 까만 곳을 찾습니다. '
+      '찾는 기준(10초·30초·5분·직접 입력)보다 길게 이어진 곳만 찾습니다. '
+      '찾은 곳은 체크해서 한 번에 빼거나 8배 빠르게 넘길 수 있습니다.';
+  static const autoTrimAll =
+      '모든 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다. '
+      '가운데는 건드리지 않습니다. '
+      '끝나고 아래에 뜨는 알림의 [되돌리기]로 원래대로 돌릴 수 있습니다.';
+  static const autoTrimOne =
+      '이 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다. '
+      '가운데는 건드리지 않습니다. '
+      '뺀 곳은 띠에 \'빠짐\'으로 보이고 [되돌리기]로 원래대로 돌릴 수 있습니다.';
 }

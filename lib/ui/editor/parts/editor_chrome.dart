@@ -58,7 +58,7 @@ class EditorHeader extends StatelessWidget {
         ZoomControl(zoom: zoom, onZoom: onZoom),
         SizedBox(width: d.px(10)),
         Tooltip(
-          message: '자른 것·소리·밝기·회전을 모두 지웁니다 (되돌리기로 살릴 수 있음)',
+          message: '자르기·소리·밝기·속도·회전을 모두 지웁니다 (되돌리기로 살릴 수 있음)',
           child: OutlineButton(
             label: '처음 상태로',
             icon: Icons.restart_alt,

@@ -28,29 +28,44 @@ void main() {
         '${Shortcuts.linkName}.lnk',
       );
 
-  // 테스트 시작 전 상태를 기억해 두었다가 끝나고 그대로 되돌린다.
-  late bool hadDesktop;
-  late bool hadStartMenu;
+  // 테스트 시작 전 바로가기를 바이트 그대로 맡겨 두었다가 끝나면 똑같이 되돌린다.
+  final saved = <String, List<int>?>{};
 
   setUpAll(() {
-    hadDesktop = File(desktopLnk()).existsSync();
-    hadStartMenu = File(startMenuLnk()).existsSync();
+    for (final path in [desktopLnk(), startMenuLnk()]) {
+      final f = File(path);
+      saved[path] = f.existsSync() ? f.readAsBytesSync() : null;
+    }
   });
 
   tearDownAll(() {
-    for (final entry in [
-      (desktopLnk(), hadDesktop),
-      (startMenuLnk(), hadStartMenu),
-    ]) {
-      final f = File(entry.$1);
-      if (!entry.$2 && f.existsSync()) {
-        try {
-          f.deleteSync();
-        } on Object {
-          // 무시
+    for (final e in saved.entries) {
+      final f = File(e.key);
+      try {
+        if (e.value == null) {
+          if (f.existsSync()) f.deleteSync();
+        } else {
+          f.writeAsBytesSync(e.value!, flush: true);
         }
+      } on Object {
+        // 무시
       }
     }
+  });
+
+  test('바로가기를 고칠지: 가리키는 파일이 없거나 이 프로그램이 아니면', () {
+    final exe = Platform.resolvedExecutable;
+    // 시험 실행 중에는(이 프로그램이 아님) 아무것도 고치지 않는다.
+    expect(Shortcuts.needsRepair('', exe), isFalse);
+    const me = r'C:\app\videojoin.exe';
+    expect(Shortcuts.needsRepair(null, me), isFalse, reason: '못 읽으면 그대로');
+    expect(Shortcuts.needsRepair('', me), isTrue);
+    expect(
+      Shortcuts.needsRepair(r'C:\flutter\bin\flutter_tester.exe', me),
+      isTrue,
+    );
+    expect(Shortcuts.needsRepair(r'C:\nowhere\videojoin.exe', me), isTrue);
+    expect(Shortcuts.needsRepair(exe, me), isTrue, reason: '이 프로그램이 아님');
   });
 
   test('시작 메뉴 바로가기를 만들고, 두 번 불러도 중복되지 않는다', () async {

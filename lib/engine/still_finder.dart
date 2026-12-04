@@ -95,38 +95,58 @@ class StillFinder {
     final ydifRe = RegExp(r'lavfi\.signalstats\.YDIF=([0-9.]+)');
     final yavgRe = RegExp(r'lavfi\.signalstats\.YAVG=([0-9.]+)');
     final dur = spec.durationSec;
-    await for (final line
-        in proc.stderr
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-      if (cancelled?.call() ?? false) {
+    // ffmpeg 가 아무 말 없이 멈춰도 끝낼 수 있게: 출력을 기다리지 않고 주기적으로
+    // 중지 여부를 보고, 한동안 출력이 없으면 멈춘 것으로 보고 끈다.
+    var killed = false;
+    var last = DateTime.now();
+    final watch = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      final stop = cancelled?.call() ?? false;
+      if (stop || DateTime.now().difference(last) > stallTimeout) {
+        killed = true;
         proc.kill(ProcessSignal.sigkill);
-        return const [];
       }
-      final pm = ptsRe.firstMatch(line);
-      if (pm != null) {
-        final v = double.parse(pm.group(1)!);
-        // 같은 프레임의 두 번째 metadata 줄도 pts 를 다시 찍는다.
-        if (t == null || (v - t).abs() > 1e-6) {
-          t = v;
-          diff = null;
+    });
+    try {
+      await for (final line
+          in proc.stderr
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        last = DateTime.now();
+        if (killed || (cancelled?.call() ?? false)) {
+          killed = true;
+          proc.kill(ProcessSignal.sigkill);
+          break;
         }
-        continue;
+        final pm = ptsRe.firstMatch(line);
+        if (pm != null) {
+          final v = double.parse(pm.group(1)!);
+          // 같은 프레임의 두 번째 metadata 줄도 pts 를 다시 찍는다.
+          if (t == null || (v - t).abs() > 1e-6) {
+            t = v;
+            diff = null;
+          }
+          continue;
+        }
+        final dm = ydifRe.firstMatch(line);
+        if (dm != null) {
+          diff = double.parse(dm.group(1)!);
+          continue;
+        }
+        final am = yavgRe.firstMatch(line);
+        if (am != null && t != null && diff != null) {
+          samples.add(StillSample(t, diff, double.parse(am.group(1)!)));
+          if (dur > 0) onProgress?.call((t / dur).clamp(0.0, 1.0));
+        }
       }
-      final dm = ydifRe.firstMatch(line);
-      if (dm != null) {
-        diff = double.parse(dm.group(1)!);
-        continue;
-      }
-      final am = yavgRe.firstMatch(line);
-      if (am != null && t != null && diff != null) {
-        samples.add(StillSample(t, diff, double.parse(am.group(1)!)));
-        if (dur > 0) onProgress?.call((t / dur).clamp(0.0, 1.0));
-      }
+      await proc.exitCode;
+    } finally {
+      watch.cancel();
     }
-    await proc.exitCode;
-    return samples;
+    return killed ? const [] : samples;
   }
+
+  /// 이만큼 ffmpeg 출력이 없으면 멈춘 것으로 보고 끈다.
+  static Duration stallTimeout = const Duration(seconds: 60);
 
   /// 잰 값에서 멈춘 구간을 고른다. [minSec] 보다 짧은 것은 뺀다.
   static List<StillSpan> spansFrom(

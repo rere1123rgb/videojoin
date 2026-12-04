@@ -208,7 +208,9 @@ class EditorTimeline extends StatelessWidget {
                         rulerH,
                         stripH + waveH,
                         BoxDecoration(
-                          color: const Color(0xFF00897B).withValues(alpha: 0.16),
+                          color: const Color(
+                            0xFF00897B,
+                          ).withValues(alpha: 0.16),
                           border: Border.all(
                             color: const Color(0xFF26A69A),
                             width: 2,
@@ -311,12 +313,11 @@ Widget? _fxText(FxLabel l, double width, double fontSize) {
     fontSize: fontSize,
     fontWeight: FontWeight.w700,
   );
-  double w(String t) =>
-      (TextPainter(
-        text: TextSpan(text: t, style: style),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout()).width;
+  double w(String t) => (TextPainter(
+    text: TextSpan(text: t, style: style),
+    textDirection: TextDirection.ltr,
+    maxLines: 1,
+  )..layout()).width;
   final pad = fontSize * 1.2;
   String? text;
   if (w(l.text) + pad <= width) {

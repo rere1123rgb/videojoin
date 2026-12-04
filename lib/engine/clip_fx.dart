@@ -123,7 +123,12 @@ class Piece {
   final bool seamBefore;
   final bool seamAfter;
 
-  const Piece(this.range, this.fx, {this.seamBefore = true, this.seamAfter = true});
+  const Piece(
+    this.range,
+    this.fx, {
+    this.seamBefore = true,
+    this.seamAfter = true,
+  });
 
   /// 결과물에서의 길이.
   double get outLength => range.length / fx.speed;

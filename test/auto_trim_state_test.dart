@@ -94,7 +94,7 @@ void main() {
     final a = add('a', 60, (t) => t <= 3 ? 'd' : 'm');
     s.setClipEdit(a.id, const ClipEdit(keep: [TimeRange(10, 50)]));
     final r = await s.autoTrimAll();
-    expect(r, (trimmed: 0, checked: 1));
+    expect(r, (trimmed: 0, checked: 1, stopped: false));
     expect(a.edit.keep, const [TimeRange(10, 50)]);
     expect(s.canUndoAutoTrimAll, isFalse);
   });
@@ -112,7 +112,7 @@ void main() {
     s.clips.add(ClipItem(id: 'y', spec: _spec('y', 50, ok: false)));
     s.clips.add(ClipItem(id: 'z', spec: _spec('z', 50))); // 캐시 없음, tools 없음
     final r = await s.autoTrimAll();
-    expect(r, (trimmed: 0, checked: 0));
+    expect(r, (trimmed: 0, checked: 0, stopped: false));
   });
 
   test('되돌리기: 지운 영상은 건너뛰고 남은 영상만 살린다', () async {
@@ -150,7 +150,7 @@ void main() {
     final f = s.autoTrimAll();
     expect(s.autoTrimRunning, isTrue);
     // 도는 중에 또 부르면 바로 돌아온다.
-    expect(await s.autoTrimAll(), (trimmed: 0, checked: 0));
+    expect(await s.autoTrimAll(), (trimmed: 0, checked: 0, stopped: false));
     await f;
     expect(seen.first, isTrue);
     expect(seen.last, isFalse);

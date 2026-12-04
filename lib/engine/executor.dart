@@ -47,6 +47,10 @@ class JobProgress {
   final String? errorMessage;
   final String? outputPath;
 
+  /// 실패했을 때 [문제 보고] 를 띄울 만한가. 사용자가 고칠 수 있는 것
+  /// (공간 부족·파일 없음·이름 겹침 등)은 false, 원인을 모르는 오류만 true.
+  final bool reportable;
+
   /// 지금까지 실제로 쓰인 바이트로부터 역산한 최종 용량 예상치.
   ///
   /// 인코딩 전 예측은 비트레이트 × 재생시간으로 내는데, VBR 은 목표
@@ -66,6 +70,7 @@ class JobProgress {
     this.errorMessage,
     this.outputPath,
     this.estimatedBytes,
+    this.reportable = false,
   });
 
   bool get isTerminal =>
@@ -79,7 +84,10 @@ class JobCancelledException implements Exception {}
 class JobFailure implements Exception {
   final String message;
   final String? detail;
-  JobFailure(this.message, {this.detail});
+
+  /// 원인을 아는 실패(사용자가 고칠 수 있음)인가. 모르면 [문제 보고] 를 띄운다.
+  final bool known;
+  JobFailure(this.message, {this.detail, this.known = true});
   @override
   String toString() => message;
 }
@@ -365,11 +373,7 @@ class Executor {
               settings,
               jobDir,
               inp.name,
-              (v) => emit(
-                detectShare * (k + v) / inputs.length,
-                null,
-                0,
-              ),
+              (v) => emit(detectShare * (k + v) / inputs.length, null, 0),
             );
             if (_cancelled) throw JobCancelledException();
             // 재기에 실패하면 그 조각만 흔들림 줄이기 없이 만든다(작업 전체를 멈추지 않는다).
@@ -431,6 +435,7 @@ class Executor {
           throw JobFailure(
             _friendlyError(result.stderr, clip.spec.fileName),
             detail: clip.spec.fileName,
+            known: _knownError(result.stderr),
           );
         }
 
@@ -470,7 +475,11 @@ class Executor {
       // 작업 폴더는 출력 폴더 아래라 같은 드라이브 — 옮기기는 순간에 끝난다.
       final ext = p.extension(outPath).isEmpty ? '.mp4' : p.extension(outPath);
       final tempOut = p.join(jobDir.path, 'joined$ext');
-      final joinArgs = _joinArgs(settings, tempOut);
+      final joinArgs = buildJoinArgs(
+        settings,
+        tempOut,
+        shotAt: earliestShot(valid),
+      );
       final joinResult = await _runFFmpeg(
         joinArgs,
         workingDirectory: jobDir.path,
@@ -496,7 +505,10 @@ class Executor {
         log.line('이어붙이기 실패');
         log.command(tools.ffmpegPath, joinArgs, cwd: jobDir.path);
         log.ffmpegOutput(joinResult.stderr);
-        throw JobFailure(_friendlyError(joinResult.stderr, ''));
+        throw JobFailure(
+          _friendlyError(joinResult.stderr, ''),
+          known: _knownError(joinResult.stderr),
+        );
       }
 
       // faststart 재배치는 ffmpeg 이 파일을 통째로 다시 쓰는 단계라
@@ -512,7 +524,7 @@ class Executor {
 
       final tempFile = File(tempOut);
       if (!tempFile.existsSync() || tempFile.lengthSync() < 1024) {
-        throw JobFailure('결과 파일이 만들어지지 않았습니다.');
+        throw JobFailure('결과 파일이 만들어지지 않았습니다.', known: false);
       }
       if (_cancelled) throw JobCancelledException();
       _moveIntoPlace(tempFile, outPath);
@@ -550,6 +562,7 @@ class Executor {
           progress: 0,
           message: e.message,
           errorMessage: e.detail,
+          reportable: !e.known,
         ),
       );
     } catch (e, st) {
@@ -561,6 +574,7 @@ class Executor {
           progress: 0,
           message: '예기치 못한 오류가 발생했습니다.',
           errorMessage: e.toString(),
+          reportable: true,
         ),
       );
     } finally {
@@ -738,7 +752,8 @@ class Executor {
     // 너무 짧은지는 남긴 구간 전체 길이로 본다.
     final groupLen = <int, double>{};
     for (var k = 0; k < flat.length; k++) {
-      groupLen[flat[k].group] = (groupLen[flat[k].group] ?? 0) + raw[k].duration;
+      groupLen[flat[k].group] =
+          (groupLen[flat[k].group] ?? 0) + raw[k].duration;
     }
     final fadeSec = s.transitionLength.seconds;
     final out = <SegmentUnit>[];
@@ -756,10 +771,12 @@ class Executor {
           range: u.range,
           trimmed: u.trimmed,
           fx: u.fx,
-          fadeIn: canFade &&
+          fadeIn:
+              canFade &&
               pc.seamBefore &&
               (first ? s.fadeEnds : s.smoothTransitions),
-          fadeOut: canFade &&
+          fadeOut:
+              canFade &&
               pc.seamAfter &&
               (last ? s.fadeEnds : s.smoothTransitions),
           fadeSec: fadeSec,
@@ -932,7 +949,27 @@ class Executor {
     }
   }
 
-  List<String> _joinArgs(OutputSettings s, String outPath) {
+  /// 결과물에 적을 촬영 시각: 재료 영상들 중 가장 이른 찍은 시각([shotTimes]).
+  /// 이 영상을 다시 재료로 써도 '찍은 날짜'가 만든 날이 아니라 원래 찍은 날로 나온다.
+  static DateTime? earliestShot(List<ClipItem> clips) {
+    final t = shotTimes(clips);
+    if (t.isEmpty) return null;
+    return t.reduce((a, b) => a.isBefore(b) ? a : b);
+  }
+
+  /// 결과물 촬영 시각 값(UTC, ISO 8601). mp4 의 creation_time 형식.
+  static String creationTimeValue(DateTime t) {
+    final u = t.toUtc();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${u.year}-${two(u.month)}-${two(u.day)}T'
+        '${two(u.hour)}:${two(u.minute)}:${two(u.second)}.000000Z';
+  }
+
+  List<String> buildJoinArgs(
+    OutputSettings s,
+    String outPath, {
+    DateTime? shotAt,
+  }) {
     return [
       '-hide_banner',
       '-nostdin',
@@ -947,6 +984,11 @@ class Executor {
       if (s.codec == CodecChoice.hevc && !s.lossless) ...['-tag:v', 'hvc1'],
       // 파일 앞쪽에 인덱스를 배치한다. 큰 파일에서는 이 재배치 자체가
       // 파일을 한 번 다시 쓰는 작업이라 시간이 걸린다.
+      // 원래 찍은 시각을 적어 둔다(파일 날짜는 그대로 만든 날).
+      if (shotAt != null) ...[
+        '-metadata',
+        'creation_time=${creationTimeValue(shotAt)}',
+      ],
       '-movflags', '+faststart',
       outPath,
     ];
@@ -1253,7 +1295,9 @@ class Executor {
       );
     }
     final cat = [for (var i = 0; i < pcs.length; i++) '[a$i]'].join();
-    chains.add('${cat}concat=n=${pcs.length}:v=0:a=1,ebur128=framelog=quiet[o]');
+    chains.add(
+      '${cat}concat=n=${pcs.length}:v=0:a=1,ebur128=framelog=quiet[o]',
+    );
     args.addAll([
       '-filter_complex',
       chains.join(';'),
@@ -1458,6 +1502,18 @@ class Executor {
         s.contains('amf') ||
         s.contains('no capable devices') ||
         s.contains('driver does not support');
+  }
+
+  /// [_friendlyError] 가 원인을 아는 오류인가(사용자가 고칠 수 있는 것).
+  /// 크기 맞추기 실패와 알 수 없는 오류는 프로그램 쪽 문제라 false.
+  static bool _knownError(String stderr) {
+    final s = stderr.toLowerCase();
+    return s.contains('no space left') ||
+        s.contains('permission denied') ||
+        s.contains('access is denied') ||
+        s.contains('invalid data found') ||
+        s.contains('moov atom not found') ||
+        s.contains('no such file');
   }
 
   static String _friendlyError(String stderr, String fileName) {
