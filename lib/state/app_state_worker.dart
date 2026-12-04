@@ -152,6 +152,7 @@ extension AppStateWorker on AppState {
                 break;
               case JobStage.failed:
                 job.status = QueuedStatus.failed;
+                job.reportable = prog.reportable;
                 job.errorMessage = prog.errorMessage == null
                     ? prog.message
                     : '${prog.message} (${prog.errorMessage})';

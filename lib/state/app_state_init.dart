@@ -34,9 +34,14 @@ extension AppStateInit on AppState {
         seekSteps = v.cast<double>();
       }
     }
-    updateNoPopup = _prefs?.getBool('updateNoPopup') ?? false;
     updateAuto = _prefs?.getBool('updateAuto') ?? false;
-    updateNoCheck = _prefs?.getBool('updateNoCheck') ?? false;
+    // 예전 '켤 때 업데이트 알림 띄우지 않기'는 '켤 때 업데이트 체크하지 않기'로 합쳤다.
+    // 그 체크를 켜 두었던 사람은 켤 때 묻지 않기를 원한 것이라 그대로 옮긴다.
+    updateNoCheck =
+        _prefs?.getBool('updateNoCheck') ??
+        (_prefs?.getBool('updateNoPopup') ?? false);
+    updateSkipVersion = _prefs?.getInt('updateSkipVersion');
+    updateIntroShown = _prefs?.getBool('updateIntroShown') ?? false;
     openFolderWhenDone = _prefs?.getBool('openFolderWhenDone') ?? false;
     preventSleep = _prefs?.getBool('preventSleep') ?? false;
     smoothTransitions = _prefs?.getBool('smoothTransitions') ?? false;
@@ -59,8 +64,18 @@ extension AppStateInit on AppState {
       stabilize: _prefs?.getBool('polishStabilize') ?? false,
     );
     polishOpen = _prefs?.getBool('polishOpen') ?? true;
+    stillMinSec = _prefs?.getDouble('stillMinSec') ?? 30;
     autoNaming = _prefs?.getBool('autoNaming') ?? true;
     nameSuffix = _prefs?.getString('nameSuffix') ?? '';
+    nameRules = NameRules.fromJsonString(_prefs?.getString('nameRules'));
+    // 예전 'copied'(PC로 옮긴 날짜)는 '수정한 날짜'로 바꿨다.
+    final nd = _prefs?.getString('autoNameDate');
+    autoNameDate = nd == 'copied'
+        ? NameDate.modified
+        : NameDate.values.firstWhere(
+            (v) => v.name == nd,
+            orElse: () => NameDate.none,
+          );
 
     JobLog.prune();
     Thumbnailer.prune();

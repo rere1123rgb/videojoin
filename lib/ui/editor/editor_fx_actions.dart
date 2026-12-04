@@ -167,8 +167,11 @@ extension ClipEditorFxActions on ClipEditorController {
   void _pruneSameAsWhole() {
     List<Span<T>> keep<T>(List<Span<T>> l, T whole) =>
         l.any((x) => x.value == whole)
-            ? [for (final x in l) if (x.value != whole) x]
-            : l;
+        ? [
+            for (final x in l)
+              if (x.value != whole) x,
+          ]
+        : l;
     fx = fx.copyWith(
       volumeAt: keep(fx.volumeAt, fx.volume),
       brightnessAt: keep(fx.brightnessAt, fx.brightness),
@@ -208,8 +211,13 @@ extension ClipEditorFxActions on ClipEditorController {
             out.last.text == words.text &&
             (out.last.range.end - r.start).abs() < 1e-6) {
           final last = out.removeLast();
-          out.add(FxLabel(TimeRange(last.range.start, r.end), words.text,
-              words.short));
+          out.add(
+            FxLabel(
+              TimeRange(last.range.start, r.end),
+              words.text,
+              words.short,
+            ),
+          );
         } else {
           out.add(FxLabel(r, words.text, words.short));
         }

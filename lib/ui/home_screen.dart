@@ -44,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _debugEditOpened = false;
   bool _updateStarted = false;
 
+  /// 켤 때 업데이트 확인(첫 실행이면 업데이트 창까지)이 끝났는가.
+  /// 바탕화면 바로가기 질문은 그 뒤에 띄운다.
+  bool _updateDone = false;
+
   @override
   void initState() {
     super.initState();
@@ -79,38 +83,65 @@ class _HomeScreenState extends State<HomeScreen> {
     return AppExitResponse.exit;
   }
 
-  /// 켤 때 업데이트 확인. 새 판이 있으면 설정에 따라 바로 업데이트하거나,
-  /// 팝업을 띄우거나, 버튼만 노랗게 둔다. 다른 질문 창이 떠 있으면 닫힐
-  /// 때까지 기다린다.
+  /// 켤 때 새 판 확인이 이보다 오래 걸리면 끊고 그냥 쓴다(화면을 막고 있으므로).
+  static const _startupCheckLimit = Duration(seconds: 8);
+
+  /// 켤 때 업데이트 확인. 켜자마자 확인하고(그동안 화면을 잠깐 막음), 새 판이
+  /// 있으면 설정에 따라 바로 업데이트하거나 묻는다. 건너뛴 판이면 묻지 않는다.
+  /// 다른 질문 창이 떠 있으면 닫힐 때까지 기다린다.
   Future<void> _startupUpdate() async {
     final s = widget.state;
     final note = s.updateLaunchNote;
-    if (note != null && mounted) {
-      final ok = note == 'updated';
-      final d = Dim.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ok
-                ? '새 판으로 업데이트했습니다. (버전 ${appVersionLabel()})'
-                : '업데이트하지 못했습니다. 다음에 켤 때 다시 확인합니다.',
-            style: TextStyle(fontSize: d.px(17)),
+    if (note != null) {
+      // 업데이트하느라 닫았던 목록을 되살린다.
+      final restored = await s.restoreResumeList();
+      if (mounted) {
+        final ok = note == 'updated';
+        final d = Dim.of(context);
+        final kept = restored > 0 ? ' 하던 목록(영상 $restored개)을 그대로 불러왔습니다.' : '';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok
+                  ? '새 판으로 업데이트했습니다. (버전 ${appVersionLabel()})$kept'
+                  : '업데이트하지 못해 원래 판으로 켰습니다.$kept',
+              style: TextStyle(fontSize: d.px(17)),
+            ),
+            backgroundColor: ok ? AppColors.success : AppColors.danger,
+            duration: const Duration(seconds: 8),
           ),
-          backgroundColor: ok ? AppColors.success : AppColors.danger,
-          duration: const Duration(seconds: 6),
-        ),
-      );
+        );
+      }
     }
-    // 켤 때 확인하지 않기: 접속하지 않는다([업데이트] 버튼을 누를 때만 확인).
-    if (s.updateNoCheck) return;
-    await Future<void>.delayed(const Duration(seconds: 4));
+    if (!s.updateEnabled) return;
+    // 처음 켤 때 한 번은 무조건 확인하고 업데이트 창(설정 포함)을 보여 준다.
+    final first = !s.updateIntroShown;
+    // 켤 때 업데이트 체크하지 않기: 접속하지 않는다([업데이트] 버튼을 누를 때만).
+    if (s.updateNoCheck && !first) return;
+    s.setStartupChecking(true);
+    final UpdateCheck r;
+    try {
+      r = await s.checkForUpdate(limit: _startupCheckLimit);
+    } finally {
+      s.setStartupChecking(false);
+    }
     if (!mounted) return;
-    final r = await s.checkForUpdate();
-    if (r != UpdateCheck.available || !mounted) return;
+    if (first) {
+      // 새 판이 없거나 확인하지 못했어도 창을 띄워 설정을 보여 준다.
+      while (mounted && (ModalRoute.of(context)?.isCurrent == false)) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (!mounted) return;
+      await s.markUpdateIntroShown();
+      if (!mounted) return;
+      await showUpdateDialog(context, s, atStartup: true);
+      return;
+    }
+    if (r != UpdateCheck.available) return;
     // 방금 업데이트에 실패하고 켜진 것이면 자동으로 다시 하지 않고 묻는다
     // (관리자 확인 창을 거절했는데 켤 때마다 또 뜨면 곤란하다).
     final auto = s.updateAuto && note != 'failed';
-    if (!auto && s.updateNoPopup) return;
+    if (!auto && !s.updateWorthAsking) return;
     while (mounted && (ModalRoute.of(context)?.isCurrent == false)) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
@@ -119,7 +150,48 @@ class _HomeScreenState extends State<HomeScreen> {
       // 만드는 중이면 기다리지 않고 버튼만 노랗게 둔다(다음에 켤 때 다시).
       return;
     }
-    await showUpdateDialog(context, s, auto: auto);
+    await showUpdateDialog(context, s, auto: auto, atStartup: true);
+  }
+
+  Widget _checkingOverlay(BuildContext context) {
+    final d = Dim.of(context);
+    return Positioned.fill(
+      child: AbsorbPointer(
+        child: Container(
+          color: Colors.black.withValues(alpha: 0.25),
+          alignment: Alignment.center,
+          child: Material(
+            elevation: 8,
+            borderRadius: BorderRadius.circular(d.px(16)),
+            color: AppColors.surface,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: d.px(40),
+                vertical: d.px(30),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: d.px(56),
+                    height: d.px(56),
+                    child: CircularProgressIndicator(strokeWidth: d.px(6)),
+                  ),
+                  SizedBox(height: d.px(20)),
+                  Text(
+                    '새 판이 있는지 확인하는 중…',
+                    style: TextStyle(
+                      fontSize: d.px(21),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<bool> _confirmExit(BuildContext context, AppState state) async {
@@ -321,10 +393,20 @@ class _HomeScreenState extends State<HomeScreen> {
       });
     }
 
-    // 켤 때 한 번 새 판을 확인한다(몇 초 뒤, 시작을 느리게 하지 않게).
+    // 켤 때 한 번 새 판을 확인한다.
     if (s.initialized && s.fatalError == null && !_updateStarted && mounted) {
       _updateStarted = true;
-      unawaited(_startupUpdate());
+      unawaited(
+        _startupUpdate().whenComplete(() async {
+          // 업데이트 창이 다 닫힌 뒤에(닫히는 움직임까지) 다음 질문을 띄운다.
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+          if (!mounted) return;
+          // 아래 질문들은 상태가 바뀔 때만 살피므로 한 번 다시 살피고,
+          // 그 질문이 다음 프레임에 뜨도록 화면을 한 번 다시 그린다.
+          setState(() => _updateDone = true);
+          _onStateChanged();
+        }),
+      );
     }
 
     // 지난번에 끝내지 못한 작업이 있으면 이어서 할지 먼저 물어본다.
@@ -336,9 +418,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     // 첫 실행에 바탕화면 바로가기를 만들지 한 번만 물어본다.
-    // 팝업 두 개가 겹치지 않게, 위 질문이 끝난 뒤에 묻는다.
+    // 팝업이 겹치지 않게, 위 질문과 업데이트 창이 끝난 뒤에 묻는다.
     if (s.needAskDesktopShortcut &&
         !_askingShortcut &&
+        _updateDone &&
         s.pendingRestoreCount == 0 &&
         mounted) {
       _askingShortcut = true;
@@ -432,43 +515,50 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               _Header(state: state),
               Expanded(
-                child: SingleChildScrollView(
+                child: Scrollbar(
+                  // 스크롤 막대를 늘 보이게.
                   controller: _scroll,
-                  padding: EdgeInsets.fromLTRB(
-                    d.px(32),
-                    d.px(20),
-                    d.px(32),
-                    d.px(40),
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: d.px(1180)),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 컴퓨터가 곧 꺼진다는 사실은 무엇보다 먼저,
-                          // 가장 크게 보여야 한다. Windows 가 띄우는
-                          // 종료 경고는 알아보기 어렵고 취소 방법도 모른다.
-                          if (state.shutdownAt != null) ...[
-                            _ShutdownBanner(state: state),
-                            SizedBox(height: d.gap),
+                  thumbVisibility: true,
+                  thickness: d.px(10),
+                  radius: Radius.circular(d.px(5)),
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    padding: EdgeInsets.fromLTRB(
+                      d.px(32),
+                      d.px(20),
+                      d.px(32),
+                      d.px(40),
+                    ),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: d.px(1180)),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // 컴퓨터가 곧 꺼진다는 사실은 무엇보다 먼저,
+                            // 가장 크게 보여야 한다. Windows 가 띄우는
+                            // 종료 경고는 알아보기 어렵고 취소 방법도 모른다.
+                            if (state.shutdownAt != null) ...[
+                              _ShutdownBanner(state: state),
+                              SizedBox(height: d.gap),
+                            ],
+                            // 대기열은 언제나 맨 위에 있다. 영상이 만들어지는
+                            // 동안에도 아래에서 다음 묶음을 준비할 수 있다.
+                            QueuePanel(state: state),
+                            if (state.clips.isEmpty)
+                              _buildEmptyState(context, state)
+                            else ...[
+                              _buildStep1(context, state),
+                              SizedBox(height: d.gap),
+                              _buildStep2(context, state),
+                              SizedBox(height: d.gap),
+                              _buildStep3(context, state),
+                              SizedBox(height: d.gap),
+                              _buildSummaryAndStart(context, state),
+                            ],
+                            Signature(beside: UpdateButton(state: state)),
                           ],
-                          // 대기열은 언제나 맨 위에 있다. 영상이 만들어지는
-                          // 동안에도 아래에서 다음 묶음을 준비할 수 있다.
-                          QueuePanel(state: state),
-                          if (state.clips.isEmpty)
-                            _buildEmptyState(context, state)
-                          else ...[
-                            _buildStep1(context, state),
-                            SizedBox(height: d.gap),
-                            _buildStep2(context, state),
-                            SizedBox(height: d.gap),
-                            _buildStep3(context, state),
-                            SizedBox(height: d.gap),
-                            _buildSummaryAndStart(context, state),
-                          ],
-                          Signature(beside: UpdateButton(state: state)),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -477,6 +567,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           if (_dragging) _dropOverlay(context),
+          // 켤 때 새 판 확인 중: 잠깐 흐리게 막는다(길어지면 알아서 끊긴다).
+          if (state.updateStartupChecking) _checkingOverlay(context),
         ],
       ),
     );
@@ -891,7 +983,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final m = st.modified;
         String two(int v) => v.toString().padLeft(2, '0');
         info =
-            '만든 날짜 ${m.year}-${two(m.month)}-${two(m.day)} '
+            '수정한 날짜 ${m.year}-${two(m.month)}-${two(m.day)} '
             '${two(m.hour)}:${two(m.minute)}   ·   ${formatBytes(st.size)}';
       }
     } on Object {
@@ -1423,10 +1515,7 @@ class _Header extends StatelessWidget {
           ),
           const Spacer(),
           // 창 전체의 글자·버튼 크기(편집 창의 화면 배율과 같은 모양).
-          ZoomControl(
-            zoom: state.uiScaleBoost,
-            onZoom: state.setUiScaleBoost,
-          ),
+          ZoomControl(zoom: state.uiScaleBoost, onZoom: state.setUiScaleBoost),
         ],
       ),
     );

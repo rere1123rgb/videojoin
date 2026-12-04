@@ -6,7 +6,7 @@ enum QueuedStatus {
   running('만드는 중'),
   done('완료'),
   failed('실패'),
-  skipped('건너뜀');
+  skipped('중지함');
 
   final String label;
   const QueuedStatus(this.label);
@@ -24,6 +24,9 @@ class QueuedJob {
   QueuedStatus status;
   String? resultPath;
   String? errorMessage;
+
+  /// 실패했을 때 [문제 보고] 를 띄울지(원인을 모르는 오류일 때만).
+  bool reportable = false;
   int? actualBytes;
 
   /// 진행률(0~1). 실행 중일 때만 의미가 있다.

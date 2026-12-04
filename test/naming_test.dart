@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:videojoin/engine/fs_util.dart';
+import 'package:videojoin/engine/naming.dart';
 import 'package:videojoin/state/app_state.dart';
 
 void main() {
@@ -171,4 +172,113 @@ void main() {
     expect(s.blockingIssue, isNull);
     s.dispose();
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('이름 규칙 엔진 보강', () {
+    const r = NameRules();
+    const noSep = NameRules(useSeparator: false);
+
+    test('가운데에 넣으면 앞뒤로 사이 글자가 들어간다', () {
+      final x = insertNameToken('AB', 1, 1, '날짜', r);
+      expect(x.text, 'A_날짜_B');
+      // 커서는 뒤쪽 사이 글자 앞.
+      expect(x.cursor, 4);
+    });
+
+    test('사이 글자를 끄면 그대로 붙는다', () {
+      final x = insertNameToken('AB', 1, 1, '날짜', noSep);
+      expect(x.text, 'A날짜B');
+      expect(x.cursor, 3);
+    });
+
+    test('문구가 사이 글자로 시작하면 또 넣지 않는다', () {
+      expect(insertNameToken('여행', 2, 2, '_수정', r).text, '여행_수정');
+      // 뒤가 이미 사이 글자면 뒤쪽은 넣지 않는다.
+      expect(insertNameToken('A_B', 1, 1, '날짜', r).text, 'A_날짜_B');
+    });
+
+    test('끝에서 같은 것을 또 누르면 넣지 않는다', () {
+      final a = insertNameToken('', 0, 0, '_수정', r);
+      final b = insertNameToken(a.text, a.cursor, a.cursor, '_수정', r);
+      expect(b.text, a.text);
+    });
+
+    test('선택한 글자는 바꿔 넣는다', () {
+      expect(insertNameToken('A가나B', 1, 3, '날짜', r).text, 'A_날짜_B');
+    });
+
+    test('커서가 범위 밖이면 맨 끝', () {
+      expect(insertNameToken('AB', -1, -1, 'X', r).text, 'AB_X');
+      expect(insertNameToken('AB', 9, 9, 'X', r).text, 'AB_X');
+    });
+
+    test('달을 넘는 범위', () {
+      final label = dateLabel([
+        DateTime(2026, 11, 30),
+        DateTime(2026, 12, 2),
+      ], 'YYYYMMDD');
+      expect(label, '20261130-20261202');
+      expect(
+        dateLabel([DateTime(2026, 11, 30), DateTime(2026, 12, 2)], 'YYYY-MM-DD'),
+        '2026-11-30~2026-12-02',
+      );
+      // 시각이 달라도 같은 날이면 하나.
+      expect(
+        dateLabel([DateTime(2026, 12, 2, 1), DateTime(2026, 12, 2, 23)], 'YYMMDD'),
+        '261202',
+      );
+      expect(dateLabel([], 'YYYYMMDD'), isNull);
+    });
+
+    test('형식 견본', () {
+      final d = DateTime(2026, 3, 4);
+      expect([for (final f in NameRules.presets) formatDate(d, f)], [
+        '20260304',
+        '2026-03-04',
+        '2026.03.04',
+        '260304',
+        '2026년 3월 4일',
+      ]);
+      expect(formatDate(d, 'yyyy/mm/dd'), '2026/03/04');
+    });
+
+    test('형식 검사', () {
+      expect(dateFormatError(''), isNotNull);
+      expect(dateFormatError('abc'), isNotNull);
+      expect(dateFormatError('YYYY:MM'), isNotNull);
+      expect(dateFormatError('YYYY-MM-DD'), isNull);
+      expect(separatorError(''), isNotNull);
+      expect(separatorError('abcd'), isNotNull);
+      expect(separatorError('-'), isNull);
+      expect(separatorError('/'), isNotNull);
+    });
+
+    test('날짜 자리와 순서', () {
+      String f(NameRules x) =>
+          composeAutoName(base: '폴더', suffix: '_합침', date: '20261204', rules: x);
+      expect(f(r), '폴더_20261204_합침');
+      expect(f(r.copyWith(suffixBeforeDate: true)), '폴더_합침_20261204');
+      expect(f(r.copyWith(dateAtFront: true)), '20261204_폴더_합침');
+      expect(f(noSep), '폴더20261204_합침');
+    });
+
+    test('저장했다가 읽으면 같다, 깨진 값은 기본값', () {
+      const x = NameRules(
+        dateFormat: 'YYYY.MM.DD',
+        dateAtFront: true,
+        useSeparator: false,
+        separator: '-',
+        phrases: [],
+      );
+      expect(NameRules.fromJsonString(x.toJsonString()), x);
+      expect(NameRules.fromJsonString(null), NameRules.defaults);
+      expect(NameRules.fromJsonString('쓰레기'), NameRules.defaults);
+      expect(NameRules.fromJsonString('[1,2]'), NameRules.defaults);
+      final g = NameRules.fromJsonString(
+        '{"dateFormat":5,"separator":"/","phrases":[1,"","  ","a/b","_ok"]}',
+      );
+      expect(g.dateFormat, 'YYYYMMDD');
+      expect(g.separator, '_');
+      expect(g.phrases, ['_ok']);
+    });
+  });
 }

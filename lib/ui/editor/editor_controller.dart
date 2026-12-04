@@ -126,6 +126,8 @@ class ClipEditorController extends ChangeNotifier {
        fx = clip.edit.copyWith(keep: const []),
        rotation = clip.userRotation {
     final e = clip.edit;
+    // 메인 창에서 고른 기준으로 시작한다(결과 창에서 [열기] 해도 같은 목록).
+    stillMinSec = state.stillMinSec;
     pos = e.keep.isNotEmpty ? e.keep.first.start : 0;
     stillSamples = stillCache[stillKey];
     frame = clip.thumbnailPath;
@@ -624,6 +626,10 @@ class ClipEditorController extends ChangeNotifier {
 
   /// 고른 내용을 영상에 저장한다. 전부 뺀 상태면 안내만 하고 false.
   /// 창을 닫는 일은 부른 쪽이 한다.
+  /// 창을 열 때와 달라진 것이 있는지([취소] 때 물어볼지).
+  bool get hasUnsaved =>
+      currentEdit != clip.edit || rotation != clip.userRotation;
+
   bool apply() {
     stop();
     if (nothingLeft) {

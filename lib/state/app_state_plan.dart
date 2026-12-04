@@ -50,6 +50,13 @@ extension AppStatePlan on AppState {
     await _prefs?.setBool('polishOpen', v);
   }
 
+  Future<void> setStillMinSec(double v) async {
+    if (v < 1) return;
+    stillMinSec = v;
+    notifyListeners();
+    await _prefs?.setDouble('stillMinSec', v);
+  }
+
   // --- 계획 재계산 -----------------------------------------------------------
 
   void _recomputePlan({bool resetChoices = false}) {
@@ -140,7 +147,46 @@ extension AppStatePlan on AppState {
     if (base.isEmpty) base = '합친영상';
     if (base.length > 40) base = base.substring(0, 40).trim();
 
-    return '$base$nameSuffix';
+    return composeAutoName(
+      base: base,
+      suffix: nameSuffix,
+      date: autoNameDate == NameDate.none ? null : nameDateText(autoNameDate),
+      rules: nameRules,
+    );
+  }
+
+  /// 넣은 영상들의 날짜를 이름에 넣을 글자로(같은 날이면 하나, 여러 날이면 범위).
+  /// 영상이 없으면 null.
+  String? nameDateText(NameDate kind) {
+    final valid = clips.where((c) => c.spec.ok);
+    if (valid.isEmpty || kind == NameDate.none) return null;
+    return dateLabel(
+      kind == NameDate.shot
+          ? shotTimes(valid)
+          : valid.map((c) => c.spec.fileModified),
+      nameRules.dateFormat,
+    );
+  }
+
+  /// 이름에 넣을 폴더 이름(자동 이름의 앞부분과 같다). 영상이 없으면 null.
+  String? nameFolderText() {
+    final dir = sourceFolder();
+    if (dir == null) return null;
+    final base = p.basename(dir).trim().replaceAll(RegExp(r'[\/:*?"<>|]'), '_');
+    return base.isEmpty || base.endsWith(':') ? null : base;
+  }
+
+  Future<void> setNameRules(NameRules r) async {
+    nameRules = r;
+    notifyListeners();
+    await _prefs?.setString('nameRules', r.toJsonString());
+  }
+
+  /// 자동 이름에 붙일 날짜. 하나만 고른다(같은 것을 다시 고르면 끈다).
+  Future<void> setAutoNameDate(NameDate v) async {
+    autoNameDate = v;
+    notifyListeners();
+    await _prefs?.setString('autoNameDate', v.name);
   }
 
   /// 실제로 쓰이는 파일 이름.

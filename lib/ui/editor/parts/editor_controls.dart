@@ -202,6 +202,7 @@ class EditorCutRow extends StatelessWidget {
                       : '처음·끝 자동 다듬기',
                   enabled: !c.autoTrimming && !c.stillSearching,
                   onTap: c.autoTrimEnds,
+                  help: HelpTexts.autoTrimOne,
                 ),
                 _SelectionLine(c),
               ],
@@ -444,7 +445,7 @@ class _EditorAdjustRowState extends State<EditorAdjustRow> {
                 ),
             ]),
             group([
-              label('속도'),
+              label('영상 속도'),
               for (final v in EditorAdjustRow.speedChoices)
                 Pill(
                   label: speedLabel(v),
@@ -584,8 +585,8 @@ class _EditorStillPanelState extends State<EditorStillPanel> {
             label: '멈춘 장면 찾기',
             color: purple,
             onTap: c.findStills,
+            help: HelpTexts.stillsOne,
           ),
-          Text('완전히 쉬는 장면(화면이 거의 안 바뀌거나 까만 곳)을 찾아 줍니다', style: sub),
         ],
       );
     }

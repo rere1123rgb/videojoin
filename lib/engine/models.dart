@@ -584,7 +584,10 @@ class ClipItem {
         final fx = edit.fxAt(pr.start, userRotation);
         // 효과가 같은 이웃은 한 조각으로(경계가 다른 종류의 효과 끝일 수 있다).
         if (sub.isNotEmpty && sub.last.fx == fx) {
-          sub[sub.length - 1] = Piece(TimeRange(sub.last.range.start, pr.end), fx);
+          sub[sub.length - 1] = Piece(
+            TimeRange(sub.last.range.start, pr.end),
+            fx,
+          );
         } else {
           sub.add(Piece(pr, fx));
         }
@@ -648,7 +651,8 @@ enum SortMode {
   /// [detectNameKeyOrder] 참고.
   nameSmart('이름 (자동)'),
 
-  createdDate('만든 날짜'),
+  /// 찍은 날짜(영상 속 촬영 시각). 모두 있을 때만 쓴다(clip_list 의 _sortByShot).
+  createdDate('찍은 날짜'),
   modifiedDate('수정한 날짜'),
   duration('길이');
 
@@ -918,4 +922,16 @@ String resolutionNickname(int w, int h) {
   if (long >= 1250 && short >= 700) return 'HD';
   if (long >= 850) return 'SD';
   return '저해상도';
+}
+
+/// 영상들의 '찍은 날짜'. 모두 촬영 시각(영상 속 정보)이 있으면 그것, 하나라도
+/// 없으면 모두 수정한 날짜. 섞어 쓰면 서로 다른 기준이라 순서·범위가 틀어진다.
+/// [찍은 날짜순] 정렬·이름의 찍은 날짜·결과물에 적는 촬영 시각이 모두 이 규칙.
+List<DateTime> shotTimes(Iterable<ClipItem> clips) {
+  final valid = clips.where((c) => c.spec.ok).toList();
+  final allMeta = valid.every((c) => c.spec.metaCreationTime != null);
+  return [
+    for (final c in valid)
+      allMeta ? c.spec.metaCreationTime! : c.spec.fileModified,
+  ];
 }

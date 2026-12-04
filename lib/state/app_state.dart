@@ -14,6 +14,7 @@ import '../engine/job_log.dart';
 import '../engine/job_queue.dart';
 import '../engine/joblist_file.dart';
 import '../engine/models.dart';
+import '../engine/naming.dart';
 import '../engine/notify.dart';
 import '../engine/planner.dart';
 import '../engine/power.dart';
@@ -91,6 +92,9 @@ class AppState extends ChangeNotifier {
   /// 메인 창의 [더 다듬기] 묶음을 펴 둘지. 기본은 편 상태, 접으면 기억한다.
   bool polishOpen = true;
 
+  /// 메인 창 [멈춘 장면 찾기] 의 기준 길이(초). 편집 창도 이 값으로 시작한다.
+  double stillMinSec = 30;
+
   // --- 직접 입력 (고급) ---
   //
   // 프리셋으로 안 되는 값이 필요할 때를 위한 탈출구다. 평소에는 접혀 있고,
@@ -126,6 +130,12 @@ class AppState extends ChangeNotifier {
   /// 무엇을 붙이고 싶은지는 사람마다 달라서(`_합침`, `_merged`, 없음 …)
   /// 미리 정해 두지 않고 입력칸의 예시로만 안내한다.
   String nameSuffix = '';
+
+  /// 이름에 날짜·문구를 붙이는 규칙(형식·자리·순서·사이 글자·문구 목록).
+  NameRules nameRules = NameRules.defaults;
+
+  /// 자동 이름에 붙일 날짜(없음·찍은 날짜·옮긴 날짜). 기본은 없음.
+  NameDate autoNameDate = NameDate.none;
 
   /// 저장 폴더를 사용자가 직접 골랐는지.
   /// 고르지 않았으면 영상이 있던 폴더를 따라간다.
@@ -190,6 +200,9 @@ class AppState extends ChangeNotifier {
   /// 처음·끝 자동 다듬기를 하는 중인지(app_state_autotrim.dart).
   bool autoTrimRunning = false;
 
+  /// [중지] 를 눌렀거나 살펴보던 영상이 목록에서 빠져 멈춰야 하는지.
+  bool _autoTrimStop = false;
+
   /// 지난번 자동 다듬기로 바뀐 영상들의 원래 편집(영상 id → 편집).
   Map<String, ClipEdit> _autoTrimUndo = const {};
 
@@ -221,15 +234,22 @@ class AppState extends ChangeNotifier {
   UpdateManifest? updateManifest;
   bool updateChecking = false;
 
-  /// 켤 때 새 판이 있어도 팝업을 띄우지 않는다(버튼만 노란색).
-  bool updateNoPopup = false;
-
   /// 묻지 않고 바로 업데이트한다.
   bool updateAuto = false;
 
   /// 켤 때 새 판을 확인하지 않는다(인터넷이 안 되는 곳에서 쓰거나 접속 자체를
   /// 원하지 않을 때). [업데이트] 버튼을 누르면 그때만 확인한다.
   bool updateNoCheck = false;
+
+  /// [이 판 건너뛰기] 한 판 번호. 이 판이면 켤 때 묻지 않는다(더 새 판이 나오면 묻는다).
+  int? updateSkipVersion;
+
+  /// 켤 때 새 판을 확인하는 중(화면을 잠깐 막는다).
+  bool updateStartupChecking = false;
+
+  /// 처음 켤 때 한 번 업데이트 창(설정 포함)을 보여 줬는가. 바탕화면 바로가기
+  /// 질문처럼 한 번만. 그때는 '체크하지 않기' 와 상관없이 확인한다.
+  bool updateIntroShown = false;
 
   /// 받는 중이면 0~1, 아니면 null.
   double? updateProgress;

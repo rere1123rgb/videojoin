@@ -110,9 +110,7 @@ class _SuffixRowState extends State<_SuffixRow> {
               SizedBox(width: d.px(6)),
               Flexible(
                 child: Text(
-                  s.nameSuffix.trim().isEmpty
-                      ? '지금은 폴더 이름 "$folderName" 만 씁니다'
-                      : '폴더 이름 "$folderName" 뒤에 붙습니다',
+                  _composition(s, folderName),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -123,8 +121,36 @@ class _SuffixRowState extends State<_SuffixRow> {
               ),
             ],
           ),
+          SizedBox(height: d.px(10)),
+          Divider(height: 1, color: AppColors.border),
+          SizedBox(height: d.px(6)),
+          _NameDateOptions(state: s),
         ],
       ),
     );
   }
+}
+
+/// 지금 이름이 무엇으로 이루어지는지(순서대로). 예: 폴더 이름 "sample" + 찍은 날짜 + 뒤에 붙일 말
+String _composition(AppState s, String folderName) {
+  final folder = '폴더 이름 "$folderName"';
+  final date = switch (s.autoNameDate) {
+    NameDate.shot => '찍은 날짜',
+    NameDate.modified => '수정한 날짜',
+    NameDate.none => null,
+  };
+  final suffix = s.nameSuffix.trim().isEmpty ? null : '뒤에 붙일 말';
+  final r = s.nameRules;
+  final parts = date == null
+      ? [folder, suffix]
+      : r.dateAtFront
+      ? [date, folder, suffix]
+      : r.suffixBeforeDate
+      ? [folder, suffix, date]
+      : [folder, date, suffix];
+  final list = [
+    for (final x in parts)
+      if (x != null) x,
+  ];
+  return list.length == 1 ? '지금은 $folder 만 씁니다' : list.join(' + ');
 }

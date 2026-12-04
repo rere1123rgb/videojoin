@@ -10,7 +10,9 @@ extension AppStateUpdate on AppState {
   bool get updateAvailable => updateCheck == UpdateCheck.available;
 
   /// 판 정보를 받아 새 판이 있는지 본다. 실패해도 조용히 넘어간다.
-  Future<UpdateCheck> checkForUpdate() async {
+  /// [limit] 를 주면 그 시간 안에 끝나지 않을 때 실패로 보고 끊는다(켤 때 화면을
+  /// 막고 확인하므로 오래 잡아 두지 않는다).
+  Future<UpdateCheck> checkForUpdate({Duration? limit}) async {
     if (!_upd.enabled) {
       updateCheck = UpdateCheck.disabled;
       notifyListeners();
@@ -19,7 +21,12 @@ extension AppStateUpdate on AppState {
     if (updateChecking) return updateCheck;
     updateChecking = true;
     notifyListeners();
-    final r = await _upd.check();
+    final r = limit == null
+        ? await _upd.check()
+        : await _upd.check().timeout(
+            limit,
+            onTimeout: () => const UpdateCheckResult(UpdateCheck.failed),
+          );
     updateChecking = false;
     // 다시 확인하다 인터넷이 끊겼다고 이미 찾은 새 판을 잊지 않는다.
     if (!(r.kind == UpdateCheck.failed && updateAvailable)) {
@@ -33,10 +40,76 @@ extension AppStateUpdate on AppState {
     return updateCheck;
   }
 
-  Future<void> setUpdateNoPopup(bool v) async {
-    updateNoPopup = v;
-    await _prefs?.setBool('updateNoPopup', v);
+  void setStartupChecking(bool v) {
+    updateStartupChecking = v;
     notifyListeners();
+  }
+
+  Future<void> markUpdateIntroShown() async {
+    updateIntroShown = true;
+    await _prefs?.setBool('updateIntroShown', true);
+  }
+
+  /// 이 판은 켤 때 묻지 않는다.
+  Future<void> skipUpdateVersion(int version) async {
+    updateSkipVersion = version;
+    await _prefs?.setInt('updateSkipVersion', version);
+    notifyListeners();
+  }
+
+  /// 켤 때 물어볼 새 판인가(건너뛴 판이면 아니다).
+  bool get updateWorthAsking =>
+      updateAvailable &&
+      updateManifest != null &&
+      updateManifest!.version != updateSkipVersion;
+
+  /// 업데이트하는 동안 목록을 맡겨 두는 곳. 업데이트 폴더(덮어쓰기·되돌리기에
+  /// 쓰는 곳)와 따로 둔다.
+  static String get resumeListPath {
+    final local =
+        Platform.environment['LOCALAPPDATA'] ??
+        p.join(Platform.environment['USERPROFILE'] ?? '.', 'AppData', 'Local');
+    return p.join(local, 'videojoin', 'resume.vjlist');
+  }
+
+  /// 업데이트로 닫히기 전에 지금 목록(순서·회전·편집)을 저장한다. 비었으면 지운다.
+  Future<void> saveResumeList({String? path}) async {
+    final f = File(path ?? resumeListPath);
+    try {
+      if (clips.isEmpty) {
+        if (f.existsSync()) f.deleteSync();
+        return;
+      }
+      f.parent.createSync(recursive: true);
+      await JobListFile.save(f.path, clips);
+    } on Object catch (e) {
+      _upd.note('목록 맡기기 실패: $e');
+    }
+  }
+
+  /// 업데이트 뒤 다시 켜지면 맡겨 둔 목록을 되살린다(한 번만, 하루 넘은 것은 버림).
+  /// 되살린 영상 수를 돌려준다.
+  Future<int> restoreResumeList({String? path}) async {
+    final f = File(path ?? resumeListPath);
+    if (!f.existsSync()) return 0;
+    try {
+      final old =
+          DateTime.now().difference(f.lastModifiedSync()) >
+          const Duration(days: 1);
+      if (old || clips.isNotEmpty) return 0;
+      final err = await loadJobList(f.path);
+      if (err != null) _upd.note('목록 되살리기: $err');
+      return clips.length;
+    } on Object catch (e) {
+      _upd.note('목록 되살리기 실패: $e');
+      return 0;
+    } finally {
+      try {
+        f.deleteSync();
+      } on Object {
+        // 다음에 지운다.
+      }
+    }
   }
 
   Future<void> setUpdateAuto(bool v) async {
@@ -89,6 +162,15 @@ extension AppStateUpdate on AppState {
         );
       }
       _upd.note('업데이트 받음: ${m.version} (ffmpeg ${needFf ? "포함" : "같아서 뺌"})');
+      // 닫히기 전에 지금 목록을 맡겨 둔다. 새 판(또는 되돌린 옛 판)이 켜지면 되살린다.
+      // 영상을 아직 읽는 중이면(목록에 다 들어오기 전) 끝날 때까지 기다린다.
+      // 안 그러면 빈 목록을 맡겨 둬서 하던 목록을 잃는다.
+      final waitUntil = DateTime.now().add(const Duration(minutes: 5));
+      while (loading && DateTime.now().isBefore(waitUntil)) {
+        if (_updateCancel) return '';
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      await saveResumeList();
       await _upd.launchInstaller(appZip: app, ffmpegZip: ff);
       return null;
     } on UpdateCancelled {

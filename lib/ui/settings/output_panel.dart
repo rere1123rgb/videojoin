@@ -12,6 +12,7 @@ class OutputPanel extends StatefulWidget {
 
 class _OutputPanelState extends State<OutputPanel> {
   late final TextEditingController _controller;
+  final FocusNode _focus = FocusNode();
 
   @override
   void initState() {
@@ -32,6 +33,7 @@ class _OutputPanelState extends State<OutputPanel> {
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -107,6 +109,7 @@ class _OutputPanelState extends State<OutputPanel> {
                         // 값은 건드리지 않고 커서 그리는 자리만 바로잡는다.
                         builder: (context, cursorColor) => TextField(
                           controller: _controller,
+                          focusNode: _focus,
                           cursorColor: cursorColor,
                           onChanged: state.setOutputName,
                           style: TextStyle(fontSize: d.px(18)),
@@ -145,6 +148,12 @@ class _OutputPanelState extends State<OutputPanel> {
             ),
           ],
         ),
+
+        // 직접 지을 때: 날짜·폴더 이름·자주 쓰는 문구를 커서 자리에 넣는 버튼.
+        if (!auto) ...[
+          SizedBox(height: d.px(10)),
+          _NameInsertRow(state: state, controller: _controller, focus: _focus),
+        ],
 
         // 접미사는 위 이름이 어떻게 만들어졌는지에 대한 부가 설정이다.
         // 자동일 때만 의미가 있다.

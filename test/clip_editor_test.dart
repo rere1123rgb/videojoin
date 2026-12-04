@@ -484,7 +484,7 @@ void main() {
       await tester.tap(find.text('처음 상태로'));
       await tester.pump();
       expect(find.text('처음 상태로 되돌릴까요?'), findsOneWidget);
-      expect(find.text('이 영상에서 자른 것·소리·밝기·회전을 모두 지웁니다.'),
+      expect(find.textContaining('바꾼 것(자르기·소리·밝기·속도·회전)을 모두 지웁니다'),
           findsOneWidget);
       await tester.tap(find.text('그만두기'));
       await tester.pump();
@@ -515,6 +515,45 @@ void main() {
       expect(clip.edit.keep, isEmpty);
       expect(clip.edit.volume, VolumeLevel.normal);
       expect(clip.edit.brightness, BrightnessLevel.normal);
+      state.dispose();
+    });
+
+    testWidgets('[취소]: 열 때 그대로면 묻지 않고 닫는다(이미 편집한 영상도)', (tester) async {
+      final (state, clip) = await open(tester,
+          edit: const ClipEdit(
+            keep: [TimeRange(10, 50)],
+            volume: VolumeLevel.low,
+          ));
+      await tester.tap(find.text('취소'));
+      await tester.pump();
+      expect(find.text('바꾼 것을 버릴까요?'), findsNothing);
+      expect(clip.edit.keep, const [TimeRange(10, 50)]);
+      state.dispose();
+    });
+
+    testWidgets('[취소]: 바꾼 게 있으면 묻고, [계속 손보기]·[버리기]', (tester) async {
+      final (state, clip) = await open(tester,
+          edit: const ClipEdit(volume: VolumeLevel.low));
+      await tester.tap(find.text('처음 상태로'));
+      await tester.pump();
+      await tester.tap(find.descendant(
+          of: find.byType(AlertDialog), matching: find.text('처음 상태로')));
+      await tester.pump();
+
+      await tester.tap(find.text('취소'));
+      await tester.pump();
+      expect(find.text('바꾼 것을 버릴까요?'), findsOneWidget);
+      await tester.tap(find.text('계속 손보기'));
+      await tester.pump();
+      expect(find.text('바꾼 것을 버릴까요?'), findsNothing);
+      expect(find.byType(ClipEditorDialog), findsOneWidget);
+
+      await tester.tap(find.text('취소'));
+      await tester.pump();
+      await tester.tap(find.text('버리기'));
+      await tester.pump();
+      expect(find.text('바꾼 것을 버릴까요?'), findsNothing);
+      expect(clip.edit.volume, VolumeLevel.low, reason: '버렸으니 원래 편집 그대로');
       state.dispose();
     });
 

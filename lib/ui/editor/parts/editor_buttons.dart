@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme.dart';
+import '../../widgets/common.dart';
 
 class PlayButton extends StatelessWidget {
   final bool playing;
@@ -51,6 +52,9 @@ class ActionButton extends StatelessWidget {
   final bool enabled;
   final VoidCallback onTap;
 
+  /// 있으면 글자 뒤에 [?] 를 붙이고, 마우스를 올리면 이 설명을 띄운다.
+  final String? help;
+
   const ActionButton({
     super.key,
     required this.icon,
@@ -58,13 +62,14 @@ class ActionButton extends StatelessWidget {
     required this.onTap,
     this.color,
     this.enabled = true,
+    this.help,
   });
 
   @override
   Widget build(BuildContext context) {
     final d = Dim.of(context);
     final c = enabled ? (color ?? AppColors.primary) : AppColors.textFaint;
-    return Material(
+    final button = Material(
       color: c.withValues(alpha: enabled ? 0.08 : 0.04),
       borderRadius: BorderRadius.circular(d.px(10)),
       child: InkWell(
@@ -94,11 +99,17 @@ class ActionButton extends StatelessWidget {
                   color: c,
                 ),
               ),
+              if (help != null) ...[
+                SizedBox(width: d.px(8)),
+                const HelpMark(),
+              ],
             ],
           ),
         ),
       ),
     );
+    final h = help;
+    return h == null ? button : HelpTooltip(message: h, child: button);
   }
 }
 

@@ -61,12 +61,9 @@ double overlapSeconds(OutputSettings s) {
 /// [kMinBodySec] 이상 남아야 하고, 다음 구간도 최소 d + [kMinBodySec] 이어야 한다.
 /// 어느 쪽이든 모자라면 그 이음매는 그냥 자른다. 순서만으로 결정되므로
 /// 이어하기(.done)에서도 같은 조각 목록이 나온다.
-List<bool> planSeams(List<double> durations, double d) => planSeamsEdges(
-  [
-    for (final x in durations) (first: x, last: x, single: true),
-  ],
-  d,
-);
+List<bool> planSeams(List<double> durations, double d) => planSeamsEdges([
+  for (final x in durations) (first: x, last: x, single: true),
+], d);
 
 /// [planSeams] 의 일반형. 남긴 구간 하나가 효과 경계로 여러 조각으로 나뉘면,
 /// 전환이 깎아 먹는 것은 첫 조각(앞 이음매)과 마지막 조각(뒤 이음매)뿐이다.
@@ -111,13 +108,7 @@ List<FlatPiece> flattenPieces(List<ClipItem> clips) {
     final whole = !c.edit.isTrimmed && ps.length == 1;
     for (final p in ps) {
       if (p.seamBefore) g++;
-      out.add((
-        clip: c,
-        clipIndex: i,
-        piece: p,
-        trimmed: !whole,
-        group: g,
-      ));
+      out.add((clip: c, clipIndex: i, piece: p, trimmed: !whole, group: g));
     }
   }
   return out;
@@ -145,13 +136,10 @@ List<({double first, double last, bool single, double total})> _groups(
   return out;
 }
 
-List<bool> _seamsFor(List<FlatPiece> raw, double d) => planSeamsEdges(
-  [
-    for (final g in _groups(raw))
-      (first: g.first, last: g.last, single: g.single),
-  ],
-  d,
-);
+List<bool> _seamsFor(List<FlatPiece> raw, double d) => planSeamsEdges([
+  for (final g in _groups(raw))
+    (first: g.first, last: g.last, single: g.single),
+], d);
 
 /// 결과물 전체 길이. 겹치기 전환이 아니면 남긴 구간의 합 그대로(속도 반영).
 /// 계획·진행률·예상 용량·목록 요약이 모두 이 함수 하나를 쓴다.

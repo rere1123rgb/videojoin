@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -46,6 +47,7 @@ Future<void> main(List<String> args) async {
   if (args.contains('--update-failed')) state.updateLaunchNote = 'failed';
   args = args.where((a) => !a.startsWith('--update')).toList();
   runApp(VideoJoinApp(state: state));
+  _listenForSecondLaunch(state);
   await state.init();
 
   // 지난번에 끝내지 못한 대기열이 있으면 이어서 할지 물어보게 된다.
@@ -166,4 +168,29 @@ class VideoJoinApp extends StatelessWidget {
       },
     );
   }
+}
+
+/// 이미 켜져 있을 때 또 실행하면(아이콘을 두 번 누르거나 영상을 아이콘에 끌어다
+/// 놓음) 새 창 대신 이 창이 앞으로 오고, 넘겨받은 영상은 목록에 넣는다.
+/// 두 번째 실행을 알아채고 파일을 넘기는 일은 windows/runner(main.cpp)가 한다.
+void _listenForSecondLaunch(AppState state) {
+  const MethodChannel('videojoin/instance').setMethodCallHandler((call) async {
+    if (call.method != 'activate') return;
+    final files = [
+      for (final f in (call.arguments as List?) ?? const [])
+        if (f is String) f,
+    ];
+    try {
+      if (await windowManager.isMinimized()) await windowManager.restore();
+      await windowManager.show();
+      await windowManager.focus();
+    } on Object {
+      // 창을 앞으로 못 가져와도 파일은 넣는다.
+    }
+    // 막 켜져서 아직 준비 중이면 준비가 끝난 뒤에 넣는다.
+    for (var i = 0; i < 100 && !state.initialized; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (files.isNotEmpty && state.initialized) await state.addPaths(files);
+  });
 }

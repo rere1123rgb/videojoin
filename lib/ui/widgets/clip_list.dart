@@ -41,9 +41,9 @@ class ClipList extends StatelessWidget {
               onPressed: () => _sortByName(context, state),
             ),
             OutlineButton(
-              label: '만든 날짜순',
+              label: '찍은 날짜순',
               icon: Icons.photo_camera_outlined,
-              onPressed: () => state.sortBy(SortMode.createdDate),
+              onPressed: () => _sortByShot(context, state),
             ),
             OutlineButton(
               label: '수정한 날짜순',
@@ -146,6 +146,78 @@ class ClipList extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 찍은 날짜순 정렬. 모든 영상에 촬영 시각(영상 속 정보)이 있으면 그것으로
+/// 정렬한다. 하나라도 없으면 섞어서 비교하면 순서가 틀릴 수 있으므로, 없는
+/// 영상을 알려 주고 수정한 날짜순으로 정렬한다(PC로 복사해도 대개 남는 날짜).
+Future<void> _sortByShot(BuildContext context, AppState state) async {
+  final missing = [
+    for (final c in state.clips)
+      if (c.spec.ok && c.spec.metaCreationTime == null) c.spec.fileName,
+  ];
+  if (missing.isEmpty) {
+    state.sortBy(SortMode.createdDate);
+    return;
+  }
+  final d = Dim.of(context);
+  final shown = missing.take(6).toList();
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      title: Row(
+        children: [
+          Icon(Icons.info_outline, color: AppColors.warning, size: d.px(28)),
+          SizedBox(width: d.px(10)),
+          Expanded(
+            child: Text(
+              '촬영 시각이 없는 영상이 있습니다',
+              style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: d.px(560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '영상 ${missing.length}개에 촬영 시각 정보가 없어서 '
+              '수정한 날짜순으로 정렬합니다.',
+              style: TextStyle(fontSize: d.px(17)),
+            ),
+            SizedBox(height: d.px(10)),
+            for (final n in shown)
+              Text(
+                '· $n',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),
+              ),
+            if (missing.length > shown.length)
+              Text(
+                '외 ${missing.length - shown.length}개',
+                style: TextStyle(fontSize: d.px(15), color: AppColors.textSub),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text('그만두기', style: TextStyle(fontSize: d.px(17))),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text('수정한 날짜순으로 정렬', style: TextStyle(fontSize: d.px(17))),
+        ),
+      ],
+    ),
+  );
+  if (go == true) state.sortBy(SortMode.modifiedDate);
 }
 
 /// 이름순 정렬.
@@ -570,8 +642,7 @@ class _ClipInfo extends StatelessWidget {
         _Tag('밝기: ${clip.edit.brightness.label}', color: AppColors.primary),
       if (clip.edit.speed != 1.0)
         _Tag('속도: ${speedLabel(clip.edit.speed)}', color: AppColors.primary),
-      if (clip.edit.hasRangeFx)
-        _Tag('구간 효과 있음', color: AppColors.primary),
+      if (clip.edit.hasRangeFx) _Tag('구간 효과 있음', color: AppColors.primary),
     ];
 
     return Column(
