@@ -95,7 +95,17 @@ class _HomeScreenState extends State<HomeScreen> {
     if (note != null) {
       // 업데이트하느라 닫았던 목록을 되살린다.
       final restored = await s.restoreResumeList();
-      if (mounted) {
+      // 새 판이 적어 둔 바뀐 내용(되돌린 경우엔 지운다).
+      final wn = s.takeWhatsNew();
+      if (mounted && note == 'updated' && wn != null && s.updateShowNotes) {
+        await showWhatsNewDialog(
+          context,
+          s,
+          wn,
+          restored: restored,
+          version: appVersionLabel(),
+        );
+      } else if (mounted) {
         final ok = note == 'updated';
         final d = Dim.of(context);
         final kept = restored > 0 ? ' 하던 목록(영상 $restored개)을 그대로 불러왔습니다.' : '';

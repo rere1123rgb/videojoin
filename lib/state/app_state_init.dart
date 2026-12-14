@@ -42,6 +42,7 @@ extension AppStateInit on AppState {
         (_prefs?.getBool('updateNoPopup') ?? false);
     updateSkipVersion = _prefs?.getInt('updateSkipVersion');
     updateIntroShown = _prefs?.getBool('updateIntroShown') ?? false;
+    updateShowNotes = _prefs?.getBool('updateShowNotes') ?? true;
     openFolderWhenDone = _prefs?.getBool('openFolderWhenDone') ?? false;
     preventSleep = _prefs?.getBool('preventSleep') ?? false;
     smoothTransitions = _prefs?.getBool('smoothTransitions') ?? false;

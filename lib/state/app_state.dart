@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -232,6 +233,12 @@ class AppState extends ChangeNotifier {
   Updater? updater;
   UpdateCheck updateCheck = UpdateCheck.disabled;
   UpdateManifest? updateManifest;
+
+  /// 새 판을 확인하지 못한 이유(알면). 업데이트 창에 짧게 보인다.
+  String? updateFailReason;
+
+  /// 업데이트한 뒤 처음 켤 때 바뀐 내용을 보여 줄지(기본 켬).
+  bool updateShowNotes = true;
   bool updateChecking = false;
 
   /// 묻지 않고 바로 업데이트한다.
