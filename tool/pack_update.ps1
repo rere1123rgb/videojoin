@@ -1,6 +1,6 @@
 ﻿# 업데이트 묶음 만들기·올리기.
 #
-#   개인판: powershell -ExecutionPolicy Bypass -File tool\pack_update.ps1 -Edition family [-Change fix] [-Publish]
+#   개인판: powershell -ExecutionPolicy Bypass -File tool\pack_update.ps1 -Edition family [-Change fix] [-Items '바뀐 것 1','바뀐 것 2'] [-Publish]
 #   공개용: powershell -ExecutionPolicy Bypass -File tool\pack_update.ps1 -Edition web -Tag v2026.12.01 [-Publish]
 #
 # 먼저 build_release.ps1 (공개용은 -Web) 로 정식 빌드를 해 둔다(build-stamp.txt 가 있어야 함).
@@ -11,12 +11,14 @@
 # -Publish:
 #   family  드라이브의 같은 파일에 덮어쓴다(zip 먼저, 판 정보 나중). 파일 ID·폴더는 별도 설정 파일에서 읽는다.
 #   web     GitHub 릴리스(-Tag, 미리 만들어 둠)에 올린다(zip 먼저, version.json 나중).
+# -Items: 업데이트한 뒤 앱이 보여 주는 바뀐 것(유저 입장에서 짧게 한 줄씩, 10개까지).
 # 이 파일은 한글이 있어서 BOM 있는 UTF-8 로 저장한다(PowerShell 5.1).
 param(
   [ValidateSet('family', 'web')][string]$Edition = 'family',
   [ValidateSet('fix', 'behavior', 'feature')][string]$Change = 'fix',
   [string]$Tag = '',
   [string]$SourceDir = '',
+  [string[]]$Items = @(),
   [switch]$Publish
 )
 $ErrorActionPreference = 'Stop'
@@ -117,12 +119,14 @@ $manifest = [ordered]@{
   version = $version
   date    = $date
   note    = $notes[$Change]
+  items   = @($Items | Where-Object { $_ -and $_.Trim() } | ForEach-Object { $_.Trim() })
   app     = [ordered]@{ url = $appUrl; size = (Get-Item -LiteralPath $appZip).Length; sha256 = (Sha $appZip) }
   ffmpeg  = $ffEntry
 }
 $json = Join-Path $out 'version.json'
 [IO.File]::WriteAllText($json, (ConvertTo-Json $manifest -Depth 4), (New-Object Text.UTF8Encoding $false))
 Write-Output "판 $version ($date, $($notes[$Change]))"
+foreach ($i in $manifest.items) { Write-Output "  * $i" }
 Write-Output ("  app    {0:N1} MB" -f ((Get-Item -LiteralPath $appZip).Length / 1MB))
 Write-Output ("  ffmpeg {0:N1} MB" -f ((Get-Item -LiteralPath $ffZip).Length / 1MB))
 Write-Output "  -> $out"

@@ -100,7 +100,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           body = '${m.date}  ·  ${m.note}';
         } else if (s.updateCheck == UpdateCheck.failed) {
           title = '새 판을 확인하지 못했습니다';
-          body = '인터넷 연결을 확인한 뒤 [다시 확인]을 눌러 주세요.';
+          body = s.updateFailReason == kCertFailReason
+              ? '보안 인증서를 확인하지 못했습니다. 잠시 뒤 [다시 확인]을 눌러 주세요.'
+              : '인터넷 연결을 확인한 뒤 [다시 확인]을 눌러 주세요.';
         } else if (s.updateCheck == UpdateCheck.disabled) {
           title = '업데이트를 확인할 수 없는 판입니다';
           body = '';
@@ -140,6 +142,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               children: [
                 if (body.isNotEmpty)
                   Text(body, style: TextStyle(fontSize: d.px(17))),
+                if (available && m.items.isNotEmpty) ...[
+                  SizedBox(height: d.px(6)),
+                  _Bullets(items: m.items),
+                ],
                 if (s.updateChecking) ...[
                   SizedBox(height: d.px(8)),
                   LinearProgressIndicator(minHeight: d.px(6)),
@@ -200,6 +206,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 SizedBox(height: d.px(16)),
                 const Divider(height: 1),
                 SizedBox(height: d.px(6)),
+                _Check(
+                  label: '업데이트한 뒤 바뀐 내용 보여 주기',
+                  note: '새 판으로 바꾸고 처음 켤 때 무엇이 바뀌었는지 알려 줍니다',
+                  value: s.updateShowNotes,
+                  onChanged: busy ? null : (v) => s.setUpdateShowNotes(v),
+                ),
                 _Check(
                   label: '켤 때 업데이트 체크하지 않기',
                   note: '켤 때 인터넷에 접속하지 않습니다. 버전 옆 [업데이트] 버튼을 누를 때만 확인합니다',
@@ -268,6 +280,150 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           ],
         );
       },
+    );
+  }
+}
+
+/// 업데이트한 뒤 처음 켤 때 바뀐 내용을 보여 주는 창.
+/// [restored] 는 업데이트하느라 맡겨 뒀다가 되살린 영상 수.
+Future<void> showWhatsNewDialog(
+  BuildContext context,
+  AppState state,
+  WhatsNew wn, {
+  int restored = 0,
+  String version = '',
+}) {
+  final scale = Dim.of(context).scale;
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => UiScale(
+      factor: scale,
+      child: _WhatsNewDialog(
+        state: state,
+        wn: wn,
+        restored: restored,
+        version: version,
+      ),
+    ),
+  );
+}
+
+class _WhatsNewDialog extends StatelessWidget {
+  final AppState state;
+  final WhatsNew wn;
+  final int restored;
+  final String version;
+
+  const _WhatsNewDialog({
+    required this.state,
+    required this.wn,
+    required this.restored,
+    required this.version,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => AlertDialog(
+        scrollable: true,
+        title: Row(
+          children: [
+            Icon(Icons.check_circle, color: AppColors.success, size: d.px(30)),
+            SizedBox(width: d.px(10)),
+            Expanded(
+              child: Text(
+                version.isEmpty
+                    ? '새 판으로 업데이트했습니다'
+                    : '새 판으로 업데이트했습니다 ($version)',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: d.px(520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (wn.note.isNotEmpty)
+                Text(
+                  wn.note,
+                  style: TextStyle(
+                    fontSize: d.px(19),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              if (wn.items.isNotEmpty) ...[
+                SizedBox(height: d.px(8)),
+                _Bullets(items: wn.items),
+              ],
+              if (restored > 0) ...[
+                SizedBox(height: d.px(12)),
+                Text(
+                  '하던 목록(영상 $restored개)을 그대로 불러왔습니다.',
+                  style: TextStyle(
+                    fontSize: d.px(16),
+                    color: AppColors.textSub,
+                  ),
+                ),
+              ],
+              SizedBox(height: d.px(16)),
+              const Divider(height: 1),
+              SizedBox(height: d.px(6)),
+              _Check(
+                label: '업데이트한 뒤 바뀐 내용 보여 주기',
+                note: '끄면 다음 업데이트부터 이 창을 띄우지 않습니다',
+                value: state.updateShowNotes,
+                onChanged: (v) => state.setUpdateShowNotes(v),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              '확인',
+              style: TextStyle(fontSize: d.px(17), fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 바뀐 것 목록(• 줄).
+class _Bullets extends StatelessWidget {
+  final List<String> items;
+  const _Bullets({required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final i in items)
+          Padding(
+            padding: EdgeInsets.only(top: d.px(4)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('•  ', style: TextStyle(fontSize: d.px(17))),
+                Expanded(
+                  child: Text(i, style: TextStyle(fontSize: d.px(17))),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

@@ -6,6 +6,8 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'ca_bundle.dart';
+
 /// 이 빌드의 판 번호(묶은 시각 yyyyMMddHHmm). 0 이면 개발용 빌드.
 /// `build_release.ps1` 이 `--dart-define=VJ_BUILD=...` 로 넣는다.
 const int kBuildStamp = int.fromEnvironment('VJ_BUILD');
@@ -43,6 +45,9 @@ class UpdateManifest {
   final int version;
   final String date;
   final String note;
+
+  /// 이번 판에서 바뀐 것(짧은 문장 몇 줄). 없을 수 있다.
+  final List<String> items;
   final UpdatePackage app;
   final UpdatePackage ffmpeg;
 
@@ -53,6 +58,7 @@ class UpdateManifest {
     required this.version,
     required this.date,
     required this.note,
+    this.items = const [],
     required this.app,
     required this.ffmpeg,
     required this.ffmpegId,
@@ -60,6 +66,9 @@ class UpdateManifest {
 
   /// 알림 문구는 정해진 셋 중 하나만 보인다(다른 글이 오면 첫 문구로).
   static const notes = ['버그를 수정했습니다', '비정상 동작을 수정했습니다', '새로운 기능을 추가했습니다'];
+
+  /// 바뀐 것은 이만큼까지만 보인다.
+  static const maxItems = 10;
 
   static UpdateManifest? parse(String text) {
     try {
@@ -75,10 +84,17 @@ class UpdateManifest {
       }
       if (ffId is! String || ffId.length != 64) return null;
       final note = j['note'];
+      final rawItems = j['items'];
+      final items = <String>[
+        if (rawItems is List)
+          for (final i in rawItems)
+            if (i is String && i.trim().isNotEmpty) i.trim(),
+      ].take(maxItems).toList();
       return UpdateManifest(
         version: version,
         date: (j['date'] as String?) ?? '',
         note: notes.contains(note) ? note as String : notes.first,
+        items: items,
         app: app,
         ffmpeg: ff,
         ffmpegId: ffId.toLowerCase(),
@@ -91,14 +107,28 @@ class UpdateManifest {
   bool isNewerThan(int build) => build > 0 && version > build;
 }
 
+/// 업데이트한 뒤 처음 켤 때 보여 주는 바뀐 내용.
+class WhatsNew {
+  /// 정해진 알림 문구([UpdateManifest.notes] 중 하나).
+  final String note;
+  final List<String> items;
+  const WhatsNew({required this.note, this.items = const []});
+}
+
 /// 확인 결과.
 enum UpdateCheck { none, available, failed, disabled }
 
 class UpdateCheckResult {
   final UpdateCheck kind;
   final UpdateManifest? manifest;
-  const UpdateCheckResult(this.kind, [this.manifest]);
+
+  /// 확인하지 못한 이유(화면에 짧게 보인다). 알 수 없으면 null.
+  final String? reason;
+  const UpdateCheckResult(this.kind, [this.manifest, this.reason]);
 }
+
+/// 인증서 확인 실패를 사람이 읽을 말로.
+const kCertFailReason = '보안 인증서를 확인하지 못했습니다';
 
 /// 업데이트 확인·받기·설치 시작.
 class Updater {
@@ -117,7 +147,62 @@ class Updater {
     required this.workDir,
     required this.installDir,
     this.stallTimeout = const Duration(seconds: 30),
-  });
+    SecurityContext Function()? securityContext,
+    Future<void> Function(String url)? primeRoots,
+  }) : _securityContext = securityContext ?? _bundledContext,
+       _primeRoots = primeRoots ?? primeWindowsRoots;
+
+  final SecurityContext Function() _securityContext;
+  final Future<void> Function(String url) _primeRoots;
+
+  /// Windows 목록 + 앱에 넣은 Mozilla 목록([kCaBundle]).
+  static SecurityContext? _bundled;
+  static SecurityContext _bundledContext() {
+    final c = _bundled;
+    if (c != null) return c;
+    final ctx = SecurityContext(withTrustedRoots: true);
+    try {
+      ctx.setTrustedCertificatesBytes(utf8.encode(kCaBundle));
+    } on Object {
+      // 못 넣으면 Windows 목록만으로 접속한다(아래에서 한 번 더 시도).
+    }
+    return _bundled = ctx;
+  }
+
+  /// Windows 에 들어 있는 curl.exe 로 [url] 에 한 번 접속한다. curl.exe 는 Windows
+  /// 의 접속 방식(schannel)을 써서, 모자란 최상위 인증서를 Windows 가 받아 온다.
+  static Future<void> primeWindowsRoots(String url) async {
+    final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+    final curl = p.join(root, 'System32', 'curl.exe');
+    if (!File(curl).existsSync()) return;
+    try {
+      await Process.run(curl, [
+        '-s',
+        '-I',
+        '--max-time',
+        '15',
+        url,
+      ]).timeout(const Duration(seconds: 20));
+    } on Object {
+      // 받아 오지 못해도 다시 시도는 한다.
+    }
+  }
+
+  /// [f] 가 인증서 오류로 실패하면 Windows 가 인증서를 받아 오게 한 뒤 한 번 더.
+  Future<T> _certRetry<T>(String url, Future<T> Function() f) async {
+    try {
+      return await f();
+    } on TlsException catch (e) {
+      note('인증서 확인 실패: $e → Windows 인증서 받아 오기 후 다시');
+      await _primeRoots(url);
+      try {
+        return await f();
+      } on TlsException catch (e2) {
+        note('다시 해도 인증서 확인 실패: $e2');
+        rethrow;
+      }
+    }
+  }
 
   /// 받는 중 이만큼 아무것도 안 오면 끊긴 것으로 본다.
   final Duration stallTimeout;
@@ -148,13 +233,24 @@ class Updater {
     }
   }
 
-  HttpClient _client() => HttpClient()
+  HttpClient _client() => HttpClient(context: _securityContext())
     ..connectionTimeout = const Duration(seconds: 15)
     ..userAgent = 'videojoin-updater';
 
   /// 판 정보를 받아 이 빌드보다 새 판인지 본다. 인터넷이 안 되면 failed.
   Future<UpdateCheckResult> check() async {
     if (!enabled) return const UpdateCheckResult(UpdateCheck.disabled);
+    try {
+      return await _certRetry(url, _checkOnce);
+    } on TlsException {
+      return const UpdateCheckResult(UpdateCheck.failed, null, kCertFailReason);
+    } on Object catch (e) {
+      note('새 판 확인 실패: $e');
+      return const UpdateCheckResult(UpdateCheck.failed);
+    }
+  }
+
+  Future<UpdateCheckResult> _checkOnce() async {
     final client = _client();
     try {
       // 이름 찾기(DNS)·연결은 connectionTimeout 이 다 잡지 못할 수 있어 따로 끊는다.
@@ -175,8 +271,6 @@ class Updater {
       return m.isNewerThan(build)
           ? UpdateCheckResult(UpdateCheck.available, m)
           : UpdateCheckResult(UpdateCheck.none, m);
-    } on Object {
-      return const UpdateCheckResult(UpdateCheck.failed);
     } finally {
       client.close(force: true);
     }
@@ -211,6 +305,22 @@ class Updater {
       onProgress?.call(pkg.size);
       return dest;
     }
+    try {
+      return await _certRetry(
+        pkg.url,
+        () => _downloadOnce(pkg, dest, onProgress, cancelled),
+      );
+    } on TlsException {
+      throw UpdateException(kCertFailReason);
+    }
+  }
+
+  Future<File> _downloadOnce(
+    UpdatePackage pkg,
+    File dest,
+    void Function(int received)? onProgress,
+    bool Function()? cancelled,
+  ) async {
     final part = File('${dest.path}.part');
     final client = _client();
     // [그만 받기] 를 누르면 데이터가 안 오는 중에도 바로 끊는다.

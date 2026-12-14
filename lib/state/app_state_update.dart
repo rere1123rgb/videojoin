@@ -33,6 +33,7 @@ extension AppStateUpdate on AppState {
       updateCheck = r.kind;
     }
     if (r.manifest != null) updateManifest = r.manifest;
+    updateFailReason = r.kind == UpdateCheck.failed ? r.reason : null;
     if (r.kind == UpdateCheck.available) {
       _upd.note('새 판 있음: ${r.manifest!.version} (지금 $kBuildStamp)');
     }
@@ -112,6 +113,59 @@ extension AppStateUpdate on AppState {
     }
   }
 
+  Future<void> setUpdateShowNotes(bool v) async {
+    updateShowNotes = v;
+    await _prefs?.setBool('updateShowNotes', v);
+    notifyListeners();
+  }
+
+  /// 업데이트한 뒤 보여 줄 바뀐 내용을 적어 두는 곳(새 판이 켜지면 읽고 지운다).
+  static String get whatsNewPath =>
+      p.join(p.dirname(resumeListPath), 'whatsnew.json');
+
+  /// 새 판으로 바꾸기 직전에 그 판의 바뀐 내용을 적어 둔다.
+  void saveWhatsNew(UpdateManifest m, {String? path}) {
+    try {
+      final f = File(path ?? whatsNewPath);
+      f.parent.createSync(recursive: true);
+      f.writeAsStringSync(
+        jsonEncode({'version': m.version, 'note': m.note, 'items': m.items}),
+        encoding: utf8,
+        flush: true,
+      );
+    } on Object catch (e) {
+      _upd.note('바뀐 내용 적기 실패: $e');
+    }
+  }
+
+  /// 적어 둔 바뀐 내용을 읽고 지운다. 지금 판([build])의 것이 아니면(되돌린 경우 등) null.
+  WhatsNew? takeWhatsNew({String? path, int build = kBuildStamp}) {
+    final f = File(path ?? whatsNewPath);
+    if (!f.existsSync()) return null;
+    try {
+      final j = jsonDecode(f.readAsStringSync(encoding: utf8));
+      if (j is! Map || j['version'] != build) return null;
+      final note = j['note'];
+      final items = j['items'];
+      return WhatsNew(
+        note: note is String ? note : '',
+        items: [
+          if (items is List)
+            for (final i in items)
+              if (i is String) i,
+        ],
+      );
+    } on Object {
+      return null;
+    } finally {
+      try {
+        f.deleteSync();
+      } on Object {
+        // 다음에 지운다.
+      }
+    }
+  }
+
   Future<void> setUpdateAuto(bool v) async {
     updateAuto = v;
     await _prefs?.setBool('updateAuto', v);
@@ -171,6 +225,7 @@ extension AppStateUpdate on AppState {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       await saveResumeList();
+      saveWhatsNew(m);
       await _upd.launchInstaller(appZip: app, ffmpegZip: ff);
       return null;
     } on UpdateCancelled {
