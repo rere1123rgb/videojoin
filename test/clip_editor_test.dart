@@ -391,9 +391,9 @@ void main() {
       state.dispose();
     });
 
-    testWidgets('넘김 단위: 기본 Ctrl 0.1초·그냥 1초·Shift 10분, 버튼 글자도 같다', (tester) async {
+    testWidgets('넘김 단위: 기본 Ctrl 0.1초·그냥 1초·Shift 5분, 버튼 글자도 같다', (tester) async {
       final (state, _) = await open(tester);
-      expect(find.text('◀ 10분'), findsOneWidget);
+      expect(find.text('◀ 5분'), findsOneWidget);
       expect(find.text('0.1초 ▶'), findsOneWidget);
       expect(find.text('1초 ▶'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -403,7 +403,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump();
-      // 100초짜리라 10분을 넘기면 끝(끝에서 0.05초 앞)에 멈춘다.
+      // 100초짜리라 5분을 넘기면 끝(끝에서 0.05초 앞)에 멈춘다.
       expect(find.textContaining('1:39.9'), findsWidgets);
       await tester.pump(const Duration(seconds: 1));
       state.dispose();

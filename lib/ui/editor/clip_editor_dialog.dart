@@ -260,7 +260,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
     if (e is! KeyDownEvent && e is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
-    // 넘김 단위는 사용자가 바꾼다(기본 Ctrl 0.1초 · 그냥 1초 · Shift 10분).
+    // 넘김 단위는 사용자가 바꾼다(기본 Ctrl 0.1초 · 그냥 1초 · Shift 5분).
     final steps = _c.state.seekSteps;
     final step = kb.isShiftPressed
         ? steps[2]
