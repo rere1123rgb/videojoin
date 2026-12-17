@@ -22,12 +22,16 @@ class _CheckRow extends StatelessWidget {
   final bool on;
   final String title;
   final String note;
+
+  /// 있으면 설명 밑에 "주의: …" 한 줄을 더 붙인다.
+  final String? caution;
   final VoidCallback onTap;
 
   const _CheckRow({
     required this.on,
     required this.title,
     required this.note,
+    this.caution,
     required this.onTap,
   });
 
@@ -66,6 +70,24 @@ class _CheckRow extends StatelessWidget {
                       color: AppColors.textSub,
                     ),
                   ),
+                  if (caution != null) ...[
+                    SizedBox(height: d.px(2)),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(
+                            text: '주의: ',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          TextSpan(text: caution),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontSize: d.px(15),
+                        color: AppColors.warning,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

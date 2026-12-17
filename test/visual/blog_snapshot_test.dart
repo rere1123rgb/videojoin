@@ -160,7 +160,7 @@ void main() {
     final thumb =
         await tester.runAsync(() => Thumbnailer(_tools).generate(spec));
     final state = AppState()..tools = _tools;
-    // 아래 키 조작은 Shift 를 5초로 친다(기본은 10분).
+    // 아래 키 조작은 Shift 를 5초로 친다(기본은 5분).
     state.seekSteps = [0.1, 1, 5];
     final clip = ClipItem(id: 'x', spec: spec, thumbnailPath: thumb);
     state.clips.add(clip);

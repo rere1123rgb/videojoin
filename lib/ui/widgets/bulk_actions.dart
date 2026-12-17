@@ -258,7 +258,8 @@ class _BulkActionsRowState extends State<BulkActionsRow> {
         OutlineButton(
           label: '멈춘 장면 찾기',
           icon: Icons.pause_presentation,
-          color: _purple,
+          iconColor: _purple,
+          compact: true,
           onPressed: _locked ? null : _findStills,
           help: HelpTexts.stillsAll,
         ),
@@ -280,6 +281,13 @@ class _BulkActionsRowState extends State<BulkActionsRow> {
               ),
             ],
           ],
+        ),
+        // 멈춘 장면 묶음과 처음·끝 다듬기 사이 구분선.
+        Container(
+          width: 1.5,
+          height: d.px(32),
+          margin: EdgeInsets.symmetric(horizontal: d.px(6)),
+          color: AppColors.border,
         ),
         OutlineButton(
           label: '처음·끝 자동 다듬기',

@@ -116,7 +116,8 @@ class PolishSection extends StatelessWidget {
               _CheckRow(
                 on: pol.stabilize,
                 title: '흔들림 줄이기',
-                note: '만드는 시간이 몇 배로 늘고, 화면 가장자리가 조금 잘립니다',
+                note: '손에 들고 찍어 흔들린 화면을 덜 흔들리게 잡아 줍니다',
+                caution: '만드는 시간이 몇 배로 늘고, 화면 가장자리가 조금 잘립니다',
                 onTap: () =>
                     state.setPolish(pol.copyWith(stabilize: !pol.stabilize)),
               ),

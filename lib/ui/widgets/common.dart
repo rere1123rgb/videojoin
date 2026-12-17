@@ -158,6 +158,12 @@ class OutlineButton extends StatelessWidget {
   /// 있으면 글자 뒤에 [?] 를 붙이고, 마우스를 올리면 이 설명을 띄운다.
   final String? help;
 
+  /// 아이콘만 이 색으로(글자는 기본색). 눈에 덜 띄게 구분만 할 때.
+  final Color? iconColor;
+
+  /// 한 줄에 여럿 놓는 보조 버튼용 작은 크기.
+  final bool compact;
+
   const OutlineButton({
     super.key,
     required this.label,
@@ -165,6 +171,8 @@ class OutlineButton extends StatelessWidget {
     required this.onPressed,
     this.color,
     this.help,
+    this.iconColor,
+    this.compact = false,
   });
 
   @override
@@ -180,8 +188,8 @@ class OutlineButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(d.radius),
         child: Container(
-          height: d.tapMin,
-          padding: EdgeInsets.symmetric(horizontal: d.px(18)),
+          height: compact ? d.px(42) : d.tapMin,
+          padding: EdgeInsets.symmetric(horizontal: d.px(compact ? 14 : 18)),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(d.radius),
             border: Border.all(
@@ -195,21 +203,21 @@ class OutlineButton extends StatelessWidget {
               if (icon != null) ...[
                 Icon(
                   icon,
-                  size: d.px(21),
-                  color: enabled ? c : AppColors.textFaint,
+                  size: d.px(compact ? 19 : 21),
+                  color: enabled ? (iconColor ?? c) : AppColors.textFaint,
                 ),
-                SizedBox(width: d.px(8)),
+                SizedBox(width: d.px(compact ? 6 : 8)),
               ],
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: d.px(17),
-                  fontWeight: FontWeight.w600,
+                  fontSize: d.px(compact ? 16 : 17),
+                  fontWeight: compact ? FontWeight.w500 : FontWeight.w600,
                   color: enabled ? c : AppColors.textFaint,
                 ),
               ),
               if (help != null) ...[
-                SizedBox(width: d.px(8)),
+                SizedBox(width: d.px(compact ? 6 : 8)),
                 const HelpMark(),
               ],
             ],
@@ -218,7 +226,14 @@ class OutlineButton extends StatelessWidget {
       ),
     );
     final h = help;
-    return h == null ? button : HelpTooltip(message: h, child: button);
+    return h == null
+        ? button
+        : HelpTooltip(
+            message: h,
+            title: label,
+            targetHeight: compact ? 42 : 52,
+            child: button,
+          );
   }
 }
 
@@ -557,9 +572,16 @@ class SummaryRow extends StatelessWidget {
   }
 }
 
-/// 버튼에 마우스를 올리면 뜨는 설명. 잘 보이도록 크고 진하게 그린다.
+/// 한글 낱말이 줄 끝에서 글자 단위로 잘리지 않게, 낱말 안 글자 사이에
+/// 줄바꿈 금지 문자(U+2060)를 넣는다. 줄은 띄어쓰기에서만 바뀐다.
+String keepWords(String s) =>
+    s.replaceAllMapped(RegExp(r'(?<=\S)(?=\S)'), (_) => '\u2060');
+
+/// 버튼에 마우스를 올리면 뜨는 설명 카드. 굵은 제목 + 짧은 줄 목록.
+/// [message] 는 줄마다 '\n' 으로 나눈다(한 줄이 한 문장).
 class HelpTooltip extends StatelessWidget {
   final String message;
+  final String? title;
   final Widget child;
 
   /// 버튼 높이(논리 px, 배율 적용 전). 설명은 버튼 위아래 바깥에 떠서
@@ -570,39 +592,82 @@ class HelpTooltip extends StatelessWidget {
     super.key,
     required this.message,
     required this.child,
+    this.title,
     this.targetHeight = 52,
   });
 
   @override
   Widget build(BuildContext context) {
     final d = Dim.of(context);
+    final lines = message
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final body = TextStyle(
+      fontSize: d.px(16),
+      color: AppColors.text,
+      height: 1.45,
+    );
+    final card = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (title != null) ...[
+          Text(
+            title!,
+            style: TextStyle(
+              fontSize: d.px(16),
+              fontWeight: FontWeight.w700,
+              color: AppColors.text,
+            ),
+          ),
+          SizedBox(height: d.px(8)),
+        ],
+        for (var i = 0; i < lines.length; i++) ...[
+          if (i > 0) SizedBox(height: d.px(6)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: d.px(9), right: d.px(10)),
+                child: Container(
+                  width: d.px(5),
+                  height: d.px(5),
+                  decoration: const BoxDecoration(
+                    color: AppColors.textFaint,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              Flexible(child: Text(keepWords(lines[i]), style: body)),
+            ],
+          ),
+        ],
+      ],
+    );
     return Tooltip(
-      message: message,
+      richMessage: WidgetSpan(child: card),
       waitDuration: const Duration(milliseconds: 400),
       showDuration: const Duration(seconds: 20),
       preferBelow: true,
       // 버튼 가운데에서 이만큼 떨어져 뜬다: 버튼 높이의 반 + 틈.
       // 아래에 자리가 없으면 위로 뜨는데, 그때도 같은 거리라 가리지 않는다.
-      verticalOffset: d.px(targetHeight / 2 + 12),
-      constraints: BoxConstraints(maxWidth: d.px(520)),
-      padding: EdgeInsets.symmetric(horizontal: d.px(18), vertical: d.px(14)),
+      verticalOffset: d.px(targetHeight / 2 + 8),
+      constraints: BoxConstraints(maxWidth: d.px(560)),
+      padding: EdgeInsets.fromLTRB(d.px(18), d.px(14), d.px(20), d.px(14)),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1F26),
+        color: AppColors.surface,
         borderRadius: BorderRadius.circular(d.px(10)),
-        border: Border.all(color: const Color(0xFFFFD54F), width: 2),
+        border: Border.all(color: AppColors.border),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 14,
+            color: Color(0x1A000000),
+            blurRadius: 16,
             offset: Offset(0, 4),
           ),
         ],
-      ),
-      textStyle: TextStyle(
-        fontSize: d.px(18),
-        color: Colors.white,
-        fontWeight: FontWeight.w500,
-        height: 1.5,
       ),
       child: MouseRegion(cursor: SystemMouseCursors.help, child: child),
     );
@@ -639,24 +704,24 @@ class HelpMark extends StatelessWidget {
   }
 }
 
-/// 도움말 문구(메인 창·편집 창 공용).
+/// 도움말 문구(메인 창·편집 창 공용). 한 줄에 한 문장, 짧게.
 class HelpTexts {
   // 메인 창(모든 영상)과 편집 창(이 영상)은 같은 틀로 쓴다:
   // 무엇을 찾는지 → 기준 → 찾은 뒤 할 수 있는 것.
   static const stillsAll =
-      '모든 영상에서 화면이 거의 그대로이거나 까만 곳을 찾습니다. '
-      '찾는 기준(10초·30초·5분)보다 길게 이어진 곳만 찾습니다. '
-      '찾은 곳은 [열기]로 영상마다 보면서 빼거나 8배 빠르게 넘길 수 있습니다.';
+      '모든 영상에서 화면이 멈춰 있거나 까만 곳을 찾습니다\n'
+      '찾는 기준(10초·30초·5분)보다 길게 이어진 곳만 찾습니다\n'
+      '찾은 곳은 영상마다 열어서 빼거나 8배 빠르게 넘깁니다';
   static const stillsOne =
-      '이 영상에서 화면이 거의 그대로이거나 까만 곳을 찾습니다. '
-      '찾는 기준(10초·30초·5분·직접 입력)보다 길게 이어진 곳만 찾습니다. '
-      '찾은 곳은 체크해서 한 번에 빼거나 8배 빠르게 넘길 수 있습니다.';
+      '이 영상에서 화면이 멈춰 있거나 까만 곳을 찾습니다\n'
+      '찾는 기준보다 길게 이어진 곳만 찾습니다\n'
+      '찾은 곳을 체크해서 한 번에 빼거나 8배 빠르게 넘깁니다';
   static const autoTrimAll =
-      '모든 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다. '
-      '가운데는 건드리지 않습니다. '
-      '끝나고 아래에 뜨는 알림의 [되돌리기]로 원래대로 돌릴 수 있습니다.';
+      '모든 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다\n'
+      '가운데는 건드리지 않습니다\n'
+      '끝나고 아래에 뜨는 알림의 [되돌리기]로 원래대로 돌릴 수 있습니다';
   static const autoTrimOne =
-      '이 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다. '
-      '가운데는 건드리지 않습니다. '
-      '뺀 곳은 띠에 \'빠짐\'으로 보이고 [되돌리기]로 원래대로 돌릴 수 있습니다.';
+      '이 영상의 맨 처음과 맨 끝에 있는 까만 화면·멈춘 화면을 뺍니다\n'
+      '가운데는 건드리지 않습니다\n'
+      "뺀 곳은 띠에 '빠짐'으로 보이고 [되돌리기]로 원래대로 돌릴 수 있습니다";
 }

@@ -272,20 +272,30 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.text('멈춘 장면 찾기')));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text(HelpTexts.stillsAll), findsOneWidget);
+      expect(
+        find.text(keepWords(HelpTexts.stillsAll.split('\n').first)),
+        findsOneWidget,
+      );
       // 설명이 버튼을 가리지 않는다.
       final btnRect = tester.getRect(
-        find.ancestor(
-          of: find.text('멈춘 장면 찾기'),
-          matching: find.byType(OutlineButton),
-        ),
+        find
+            .ancestor(
+              of: find.text('멈춘 장면 찾기'),
+              matching: find.byType(OutlineButton),
+            )
+            .first,
       );
-      final tipRect = tester.getRect(find.text(HelpTexts.stillsAll));
+      final tipRect = tester.getRect(
+        find.text(keepWords(HelpTexts.stillsAll.split('\n').first)),
+      );
       expect(btnRect.overlaps(tipRect), isFalse, reason: '$btnRect / $tipRect');
       await mouse.moveTo(tester.getCenter(find.text('처음·끝 자동 다듬기')));
       await tester.pump(const Duration(milliseconds: 600));
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text(HelpTexts.autoTrimAll), findsOneWidget);
+      expect(
+        find.text(keepWords(HelpTexts.autoTrimAll.split('\n').first)),
+        findsOneWidget,
+      );
       await mouse.moveTo(Offset.zero);
       await tester.pumpAndSettle(const Duration(seconds: 1));
       s.dispose();

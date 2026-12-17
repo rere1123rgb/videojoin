@@ -10,7 +10,7 @@ import 'editor_buttons.dart';
 import 'seek_step_dialog.dart';
 
 /// 이동 줄: ◀큰 ◀중간 ◀작은 [재생] 작은▶ 중간▶ 큰▶ + [넘김 단위 바꾸기].
-/// 세 단위는 사용자가 바꾼다(기본 0.1초·1초·10분, Ctrl·그냥·Shift 방향키와 같다).
+/// 세 단위는 사용자가 바꾼다(기본 0.1초·1초·5분, Ctrl·그냥·Shift 방향키와 같다).
 class EditorTransportRow extends StatelessWidget {
   final ClipEditorController c;
 

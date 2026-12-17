@@ -99,17 +99,16 @@ class ActionButton extends StatelessWidget {
                   color: c,
                 ),
               ),
-              if (help != null) ...[
-                SizedBox(width: d.px(8)),
-                const HelpMark(),
-              ],
+              if (help != null) ...[SizedBox(width: d.px(8)), const HelpMark()],
             ],
           ),
         ),
       ),
     );
     final h = help;
-    return h == null ? button : HelpTooltip(message: h, child: button);
+    return h == null
+        ? button
+        : HelpTooltip(message: h, title: label, child: button);
   }
 }
 

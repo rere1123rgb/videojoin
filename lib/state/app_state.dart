@@ -216,7 +216,7 @@ class AppState extends ChangeNotifier {
 
   /// 편집 창의 넘김 단위(초). [Ctrl+←→, ←→, Shift+←→] 와 ◀▶ 버튼 세 쌍.
   /// 사용자가 바꿀 수 있고 다음에 켜도 남는다.
-  static const List<double> defaultSeekSteps = [0.1, 1.0, 600.0];
+  static const List<double> defaultSeekSteps = [0.1, 1.0, 300.0];
 
   /// 편집 창만의 화면 배율(1.0 = 100%). 좁은 화면에서 버튼이 두 줄이 되면
   /// 사용자가 줄인다. 0.5~2.0.
