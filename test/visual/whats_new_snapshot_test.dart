@@ -73,7 +73,7 @@ void main() {
           'version': 202612141200,
           'date': '2026.12.14',
           'note': '버그를 수정했습니다',
-          'items': ['일부 PC에서 새 판 확인이 되지 않던 문제'],
+          'items': ['일부 PC에서 새 버전 확인이 되지 않던 문제'],
           'app': {'url': 'https://x/a.zip', 'size': 10, 'sha256': 'a' * 64},
           'ffmpeg': {
             'url': 'https://x/f.zip', 'size': 10, 'sha256': 'a' * 64,
@@ -104,7 +104,7 @@ void main() {
                               s,
                               const WhatsNew(
                                 note: '버그를 수정했습니다',
-                                items: ['일부 PC에서 새 판 확인이 되지 않던 문제'],
+                                items: ['일부 PC에서 새 버전 확인이 되지 않던 문제'],
                               ),
                               restored: 12,
                               version: '2026.12.14',

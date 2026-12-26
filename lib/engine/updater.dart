@@ -245,7 +245,7 @@ class Updater {
     } on TlsException {
       return const UpdateCheckResult(UpdateCheck.failed, null, kCertFailReason);
     } on Object catch (e) {
-      note('새 판 확인 실패: $e');
+      note('새 버전 확인 실패: $e');
       return const UpdateCheckResult(UpdateCheck.failed);
     }
   }

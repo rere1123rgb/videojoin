@@ -1,5 +1,5 @@
 // 켤 때 업데이트 흐름: 설정 이어받기, 건너뛴 판, 시간 제한, 목록 맡기기·되살리기,
-// 확인 중 화면 막기, 업데이트 창의 [이 판 건너뛰기].
+// 확인 중 화면 막기, 업데이트 창의 [이 버전 건너뛰기].
 //
 //   flutter test test/update_startup_test.dart
 
@@ -133,8 +133,8 @@ void main() {
     });
   });
 
-  group('이 판 건너뛰기', () {
-    test('건너뛴 판은 묻지 않고, 더 새 판이 나오면 다시 묻는다', () async {
+  group('이 버전 건너뛰기', () {
+    test('건너뛴 버전은 묻지 않고, 더 새 버전이 나오면 다시 묻는다', () async {
       final srv = _Server(version: _build + 100);
       await srv.start();
       addTearDown(srv.stop);
@@ -145,7 +145,7 @@ void main() {
       expect(s.updateWorthAsking, isTrue);
 
       await s.skipUpdateVersion(_build + 100);
-      expect(s.updateAvailable, isTrue, reason: '건너뛰어도 새 판이 있다는 사실은 그대로');
+      expect(s.updateAvailable, isTrue, reason: '건너뛰어도 새 버전이 있다는 사실은 그대로');
       expect(s.updateWorthAsking, isFalse);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt('updateSkipVersion'), _build + 100);
@@ -164,7 +164,7 @@ void main() {
       expect(s2.updateWorthAsking, isTrue);
     });
 
-    test('새 판이 없으면 묻지 않는다', () async {
+    test('새 버전이 없으면 묻지 않는다', () async {
       final srv = _Server(version: _build);
       await srv.start();
       addTearDown(srv.stop);
@@ -193,7 +193,7 @@ void main() {
       expect(srv.requests, 1);
     });
 
-    test('이미 찾은 새 판은 다음 확인이 실패해도 남는다', () async {
+    test('이미 찾은 새 버전은 다음 확인이 실패해도 남는다', () async {
       final srv = _Server(version: _build + 100);
       await srv.start();
       addTearDown(srv.stop);
@@ -393,7 +393,7 @@ void main() {
       return s;
     }
 
-    final overlay = find.text('새 판이 있는지 확인하는 중…');
+    final overlay = find.text('새 버전이 있는지 확인하는 중…');
     final zoomPlus = find.descendant(
       of: find.byType(ZoomControl),
       matching: find.byIcon(Icons.add),
@@ -419,7 +419,7 @@ void main() {
       expect(await pumpUntil(t, () => overlay.evaluate().isEmpty), isTrue);
       expect(s.updateStartupChecking, isFalse);
       expect(s.updateCheck, UpdateCheck.none);
-      expect(find.text('새 판이 있습니다'), findsNothing);
+      expect(find.text('새 버전이 있습니다'), findsNothing);
 
       // 풀린 뒤에는 눌린다.
       await t.tap(zoomPlus);
@@ -437,7 +437,7 @@ void main() {
       expect(await pumpUntil(t, () => overlay.evaluate().isEmpty, timeoutMs: 12000), isTrue);
       expect(s.updateStartupChecking, isFalse);
       expect(s.updateCheck, UpdateCheck.failed);
-      expect(find.text('새 판을 확인하지 못했습니다'), findsNothing, reason: '켤 때는 실패해도 창을 띄우지 않는다');
+      expect(find.text('새 버전을 확인하지 못했습니다'), findsNothing, reason: '켤 때는 실패해도 창을 띄우지 않는다');
     }, timeout: const Timeout(Duration(seconds: 40)));
 
     testWidgets('켤 때 업데이트 체크하지 않기를 켜면 접속도 확인 화면도 없다', (t) async {
@@ -464,7 +464,7 @@ void main() {
       expect(srv.requests, 0);
     });
 
-    testWidgets('첫 실행: 체크하지 않기여도 한 번은 확인하고, 새 판이 없어도 업데이트 창(설정)을 띄운다', (t) async {
+    testWidgets('첫 실행: 체크하지 않기여도 한 번은 확인하고, 새 버전이 없어도 업데이트 창(설정)을 띄운다', (t) async {
       final srv = _Server(version: _build);
       await t.runAsync(srv.start);
       addTearDown(() => t.runAsync(srv.stop));
@@ -474,7 +474,7 @@ void main() {
         prefs: {'updateIntroShown': false, 'updateNoCheck': true},
       );
       expect(
-        await pumpUntil(t, () => find.text('지금이 최신판입니다').evaluate().isNotEmpty),
+        await pumpUntil(t, () => find.text('지금이 최신 버전입니다').evaluate().isNotEmpty),
         isTrue,
       );
       expect(srv.requests, 1);
@@ -484,7 +484,7 @@ void main() {
       expect(prefs!.getBool('updateIntroShown'), isTrue);
       await t.tap(find.text('닫기'));
       await pumpFor(t, 300);
-      expect(find.text('지금이 최신판입니다'), findsNothing);
+      expect(find.text('지금이 최신 버전입니다'), findsNothing);
     });
 
     testWidgets('첫 실행: 바탕화면 아이콘 질문은 업데이트 창을 닫은 뒤에 뜬다', (t) async {
@@ -495,7 +495,7 @@ void main() {
       s.needAskDesktopShortcut = true;
       s.notifyListeners();
       expect(
-        await pumpUntil(t, () => find.text('새 판이 있습니다').evaluate().isNotEmpty),
+        await pumpUntil(t, () => find.text('새 버전이 있습니다').evaluate().isNotEmpty),
         isTrue,
       );
       await pumpFor(t, 800);
@@ -508,27 +508,27 @@ void main() {
       );
       expect(shown, isTrue);
       await pumpFor(t, 500); // 업데이트 창이 닫히는 움직임이 끝나게
-      expect(find.text('새 판이 있습니다'), findsNothing);
+      expect(find.text('새 버전이 있습니다'), findsNothing);
     });
 
-    testWidgets('켤 때 새 판이 있으면 창에 [이 판 건너뛰기] 가 있고 누르면 닫히고 저장된다', (t) async {
+    testWidgets('켤 때 새 버전이 있으면 창에 [이 버전 건너뛰기] 가 있고 누르면 닫히고 저장된다', (t) async {
       final srv = _Server(version: _build + 100);
       await t.runAsync(srv.start);
       addTearDown(() => t.runAsync(srv.stop));
       final s = await launch(t, srv);
 
-      expect(await pumpUntil(t, () => find.text('새 판이 있습니다').evaluate().isNotEmpty), isTrue);
+      expect(await pumpUntil(t, () => find.text('새 버전이 있습니다').evaluate().isNotEmpty), isTrue);
       expect(overlay, findsNothing);
-      expect(find.text('이 판 건너뛰기'), findsOneWidget);
+      expect(find.text('이 버전 건너뛰기'), findsOneWidget);
       expect(find.text('다음에'), findsOneWidget);
       expect(find.text('지금 업데이트'), findsOneWidget);
       expect(find.text('켤 때 업데이트 체크하지 않기'), findsOneWidget);
       expect(find.text('자동으로 업데이트하기'), findsOneWidget);
       expect(find.text('알림 띄우지 않기'), findsNothing);
 
-      await t.tap(find.text('이 판 건너뛰기'));
+      await t.tap(find.text('이 버전 건너뛰기'));
       await pumpFor(t, 300);
-      expect(find.text('새 판이 있습니다'), findsNothing);
+      expect(find.text('새 버전이 있습니다'), findsNothing);
       expect(s.updateSkipVersion, _build + 100);
       expect(s.updateWorthAsking, isFalse);
       expect(s.updateAvailable, isTrue);
@@ -536,7 +536,7 @@ void main() {
       expect(prefs!.getInt('updateSkipVersion'), _build + 100);
     });
 
-    testWidgets('건너뛴 판이면 켤 때 창이 뜨지 않는다', (t) async {
+    testWidgets('건너뛴 버전이면 켤 때 창이 뜨지 않는다', (t) async {
       final srv = _Server(version: _build + 100);
       await t.runAsync(srv.start);
       addTearDown(() => t.runAsync(srv.stop));
@@ -548,11 +548,11 @@ void main() {
       expect(await pumpUntil(t, () => srv.requests > 0, timeoutMs: 3000), isTrue);
       expect(await pumpUntil(t, () => s.updateCheck == UpdateCheck.available), isTrue);
       await pumpFor(t, 800);
-      expect(find.text('새 판이 있습니다'), findsNothing);
+      expect(find.text('새 버전이 있습니다'), findsNothing);
       expect(overlay, findsNothing);
     });
 
-    testWidgets('버전 옆 [업데이트] 버튼으로 연 창에는 [이 판 건너뛰기] 가 없다', (t) async {
+    testWidgets('버전 옆 [업데이트] 버튼으로 연 창에는 [이 버전 건너뛰기] 가 없다', (t) async {
       final srv = _Server(version: _build + 100);
       await t.runAsync(srv.start);
       addTearDown(() => t.runAsync(srv.stop));
@@ -562,8 +562,8 @@ void main() {
       final btn = find.text('업데이트');
       expect(btn, findsOneWidget);
       await t.tap(btn);
-      expect(await pumpUntil(t, () => find.text('새 판이 있습니다').evaluate().isNotEmpty), isTrue);
-      expect(find.text('이 판 건너뛰기'), findsNothing);
+      expect(await pumpUntil(t, () => find.text('새 버전이 있습니다').evaluate().isNotEmpty), isTrue);
+      expect(find.text('이 버전 건너뛰기'), findsNothing);
       expect(find.text('다음에'), findsOneWidget);
       expect(find.text('켤 때 업데이트 체크하지 않기'), findsOneWidget);
       expect(find.text('알림 띄우지 않기'), findsNothing);

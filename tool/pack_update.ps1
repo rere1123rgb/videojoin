@@ -15,7 +15,7 @@
 # 이 파일은 한글이 있어서 BOM 있는 UTF-8 로 저장한다(PowerShell 5.1).
 param(
   [ValidateSet('family', 'web')][string]$Edition = 'family',
-  [ValidateSet('fix', 'behavior', 'display', 'feature')][string]$Change = 'fix',
+  [ValidateSet('fix', 'behavior', 'display', 'wording', 'feature')][string]$Change = 'fix',
   [string]$Tag = '',
   [string]$SourceDir = '',
   [string[]]$Items = @(),
@@ -29,6 +29,7 @@ $notes = @{
   fix      = '버그를 수정했습니다'
   behavior = '비정상 동작을 수정했습니다'
   display  = '표시되는 내용의 오류를 수정했습니다'
+  wording  = '문구를 수정했습니다'
   feature  = '새로운 기능을 추가했습니다'
 }
 

@@ -30,7 +30,7 @@ class _UpdateDialog extends StatefulWidget {
   final AppState state;
   final bool auto;
 
-  /// 켤 때 뜬 것이면 [이 판 건너뛰기] 를 보인다.
+  /// 켤 때 뜬 것이면 [이 버전 건너뛰기] 를 보인다.
   final bool atStartup;
   const _UpdateDialog({
     required this.state,
@@ -93,21 +93,21 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         final String title;
         final String body;
         if (s.updateChecking) {
-          title = '새 판을 확인하는 중입니다';
+          title = '새 버전을 확인하는 중입니다';
           body = '';
         } else if (available) {
-          title = widget.auto ? '새 판으로 업데이트합니다' : '새 판이 있습니다';
+          title = widget.auto ? '새 버전으로 업데이트합니다' : '새 버전이 있습니다';
           body = '${m.date}  ·  ${m.note}';
         } else if (s.updateCheck == UpdateCheck.failed) {
-          title = '새 판을 확인하지 못했습니다';
+          title = '새 버전을 확인하지 못했습니다';
           body = s.updateFailReason == kCertFailReason
               ? '보안 인증서를 확인하지 못했습니다. 잠시 뒤 [다시 확인]을 눌러 주세요.'
               : '인터넷 연결을 확인한 뒤 [다시 확인]을 눌러 주세요.';
         } else if (s.updateCheck == UpdateCheck.disabled) {
-          title = '업데이트를 확인할 수 없는 판입니다';
+          title = '업데이트를 확인할 수 없는 버전입니다';
           body = '';
         } else {
-          title = '지금이 최신판입니다';
+          title = '지금이 최신 버전입니다';
           body = '';
         }
 
@@ -155,7 +155,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   LinearProgressIndicator(value: progress, minHeight: d.px(10)),
                   SizedBox(height: d.px(6)),
                   Text(
-                    '새 판을 받는 중… ${(progress * 100).toStringAsFixed(0)}%',
+                    '새 버전을 받는 중… ${(progress * 100).toStringAsFixed(0)}%',
                     style: TextStyle(
                       fontSize: d.px(15),
                       color: AppColors.textSub,
@@ -164,7 +164,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 ] else if (_installing) ...[
                   SizedBox(height: d.px(14)),
                   Text(
-                    '프로그램을 닫고 새 판으로 바꾼 뒤 다시 켭니다.',
+                    '프로그램을 닫고 새 버전으로 바꾼 뒤 다시 켭니다.',
                     style: TextStyle(
                       fontSize: d.px(15),
                       color: AppColors.textSub,
@@ -174,7 +174,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 if (available && !busy) ...[
                   SizedBox(height: d.px(8)),
                   Text(
-                    '[지금 업데이트]를 누르면 프로그램을 닫고 새 판으로 바꾼 뒤 '
+                    '[지금 업데이트]를 누르면 프로그램을 닫고 새 버전으로 바꾼 뒤 '
                     '다시 켭니다. 확인 창이 뜨면 [예]를 눌러 주세요.',
                     style: TextStyle(
                       fontSize: d.px(15),
@@ -208,7 +208,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 SizedBox(height: d.px(6)),
                 _Check(
                   label: '업데이트한 뒤 바뀐 내용 보여 주기',
-                  note: '새 판으로 바꾸고 처음 켤 때 무엇이 바뀌었는지 알려 줍니다',
+                  note: '새 버전으로 바꾸고 처음 켤 때 무엇이 바뀌었는지 알려 줍니다',
                   value: s.updateShowNotes,
                   onChanged: busy ? null : (v) => s.setUpdateShowNotes(v),
                 ),
@@ -224,7 +224,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   label: '자동으로 업데이트하기',
                   note: s.updateNoCheck
                       ? '켤 때 확인하지 않으므로 쓰이지 않습니다'
-                      : '새 판이 있으면 묻지 않고 켤 때 바로 업데이트합니다',
+                      : '새 버전이 있으면 묻지 않고 켤 때 바로 업데이트합니다',
                   value: s.updateAuto,
                   onChanged: busy || s.updateNoCheck
                       ? null
@@ -256,7 +256,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                           s.skipUpdateVersion(m.version);
                           Navigator.pop(context);
                         },
-                  child: Text('이 판 건너뛰기', style: TextStyle(fontSize: d.px(17))),
+                  child: Text('이 버전 건너뛰기', style: TextStyle(fontSize: d.px(17))),
                 ),
               TextButton(
                 onPressed: busy ? null : () => Navigator.pop(context),
@@ -335,8 +335,8 @@ class _WhatsNewDialog extends StatelessWidget {
             Expanded(
               child: Text(
                 version.isEmpty
-                    ? '새 판으로 업데이트했습니다'
-                    : '새 판으로 업데이트했습니다 ($version)',
+                    ? '새 버전으로 업데이트했습니다'
+                    : '새 버전으로 업데이트했습니다 ($version)',
                 style: TextStyle(
                   fontSize: d.px(22),
                   fontWeight: FontWeight.w700,
@@ -500,7 +500,7 @@ class UpdateButton extends StatelessWidget {
       builder: (context, _) {
         final on2 = state.updateAvailable;
         return Tooltip(
-          message: on2 ? '새 판이 있습니다' : '새 판 확인',
+          message: on2 ? '새 버전이 있습니다' : '새 버전 확인',
           child: Material(
             color: on2 ? const Color(0xFFFFD54F) : const Color(0xFFE3E7EC),
             borderRadius: BorderRadius.circular(d.px(6)),

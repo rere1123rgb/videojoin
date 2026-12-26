@@ -71,7 +71,7 @@ class P { static int Main(string[] a) {
 
 void main() {
   group('판 정보', () {
-    test('읽기와 새 판 판단', () {
+    test('읽기와 새 버전 판단', () {
       final m = UpdateManifest.parse(jsonEncode(_manifest()))!;
       expect(m.version, 202612011200);
       expect(m.isNewerThan(202611281000), isTrue);
@@ -125,7 +125,7 @@ void main() {
           installDir: Directory(p.join(tmp.path, 'install'))..createSync(),
         );
 
-    test('새 판 확인 → 받기 → 같은 ffmpeg 면 받지 않음', () async {
+    test('새 버전 확인 → 받기 → 같은 ffmpeg 면 받지 않음', () async {
       final app = utf8.encode('app-package' * 1000);
       final ff = utf8.encode('ffmpeg-package' * 1000);
       final ffExe = utf8.encode('ffmpeg-exe');
@@ -268,7 +268,7 @@ void main() {
       return (install, lines);
     }
 
-    test('정상: 새 판으로 바뀌고 --updated 로 다시 켜진다', () async {
+    test('정상: 새 버전으로 바뀌고 --updated 로 다시 켜진다', () async {
       final (install, lines) = await run(newExitCode: 0);
       expect(lines, contains('B --updated'));
       expect(File(p.join(install.path, 'data.txt')).readAsStringSync(), 'new');
@@ -278,14 +278,14 @@ void main() {
           reason: 'ffmpeg 묶음이 없으면 그대로');
     }, timeout: const Timeout(Duration(minutes: 3)));
 
-    test('새 판이 켜지자마자 죽으면 옛 판으로 되돌린다', () async {
+    test('새 버전이 켜지자마자 죽으면 이전 버전으로 되돌린다', () async {
       final (install, lines) = await run(newExitCode: 3);
       expect(lines.first, 'B --updated');
       expect(lines.last, 'A --update-failed');
       expect(File(p.join(install.path, 'data.txt')).readAsStringSync(), 'old');
     }, timeout: const Timeout(Duration(minutes: 3)));
 
-    test('zip 이 깨졌으면 설치하지 않고 옛 판을 켠다', () async {
+    test('zip 이 깨졌으면 설치하지 않고 이전 버전을 켠다', () async {
       final (install, lines) = await run(newExitCode: 0, corrupt: true);
       expect(lines, ['A --update-failed']);
       expect(File(p.join(install.path, 'data.txt')).readAsStringSync(), 'old');

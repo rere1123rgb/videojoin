@@ -35,7 +35,7 @@ extension AppStateUpdate on AppState {
     if (r.manifest != null) updateManifest = r.manifest;
     updateFailReason = r.kind == UpdateCheck.failed ? r.reason : null;
     if (r.kind == UpdateCheck.available) {
-      _upd.note('새 판 있음: ${r.manifest!.version} (지금 $kBuildStamp)');
+      _upd.note('새 버전 있음: ${r.manifest!.version} (지금 $kBuildStamp)');
     }
     notifyListeners();
     return updateCheck;
@@ -185,7 +185,7 @@ extension AppStateUpdate on AppState {
   /// 실패하면 이유 글을 돌려준다(취소면 빈 글).
   Future<String?> downloadAndLaunchUpdate() async {
     final m = updateManifest;
-    if (m == null || !updateAvailable) return '새 판 정보가 없습니다.';
+    if (m == null || !updateAvailable) return '새 버전 정보가 없습니다.';
     if (queueActive) return '다 만든 뒤에 업데이트할 수 있습니다.';
     _updateCancel = false;
     updateProgress = 0;

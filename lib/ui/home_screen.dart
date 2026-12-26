@@ -113,8 +113,8 @@ class _HomeScreenState extends State<HomeScreen> {
           SnackBar(
             content: Text(
               ok
-                  ? '새 판으로 업데이트했습니다. (버전 ${appVersionLabel()})$kept'
-                  : '업데이트하지 못해 원래 판으로 켰습니다.$kept',
+                  ? '새 버전으로 업데이트했습니다. (${appVersionLabel()})$kept'
+                  : '업데이트하지 못해 원래 버전으로 켰습니다.$kept',
               style: TextStyle(fontSize: d.px(17)),
             ),
             backgroundColor: ok ? AppColors.success : AppColors.danger,
@@ -189,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SizedBox(height: d.px(20)),
                   Text(
-                    '새 판이 있는지 확인하는 중…',
+                    '새 버전이 있는지 확인하는 중…',
                     style: TextStyle(
                       fontSize: d.px(21),
                       fontWeight: FontWeight.w700,

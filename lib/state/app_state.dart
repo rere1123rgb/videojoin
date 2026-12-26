@@ -248,7 +248,7 @@ class AppState extends ChangeNotifier {
   /// 원하지 않을 때). [업데이트] 버튼을 누르면 그때만 확인한다.
   bool updateNoCheck = false;
 
-  /// [이 판 건너뛰기] 한 판 번호. 이 판이면 켤 때 묻지 않는다(더 새 판이 나오면 묻는다).
+  /// [이 버전 건너뛰기] 한 판 번호. 이 판이면 켤 때 묻지 않는다(더 새 판이 나오면 묻는다).
   int? updateSkipVersion;
 
   /// 켤 때 새 판을 확인하는 중(화면을 잠깐 막는다).
