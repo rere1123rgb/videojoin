@@ -1,34 +1,47 @@
-# videojoin (영상 합치기)
+# 영상 합치기 (videojoin)
 
-나뉘어 찍힌 영상을 하나로 붙여 주는 윈도우 프로그램입니다. 앞뒤 자르기, 소리·밝기 조절, 회전, 전환 효과까지 할 수 있고, 글씨와 버튼이 큼직합니다.
+> **화면은 한국어만 지원합니다. / This program is available in Korean only.** [English summary](#english)
 
-[English](#english) below.
+나뉘어 찍힌 영상 여러 개를 하나로 이어 붙이는 무료 윈도우 프로그램입니다. 같은 카메라로 찍은 영상은 다시 변환하지 않고 그대로 이어 붙입니다. 윈도우 10/11(64비트)에서 쓸 수 있습니다.
+
+![영상 합치기 사용 예](docs/demo.gif)
+
+## 이럴 때 쓰세요
+
+- 바디캠·액션캠이 여러 개로 나눠 저장한 영상을 한 파일로 합치고 싶을 때
+- 크기나 프레임레이트가 다른 영상을 이어 붙이고 싶을 때
+- 앞뒤 자르기, 소리·밝기 조절, 회전, 전환 효과 정도의 간단한 편집만 필요할 때
+
+자막 넣기나 여러 영상을 겹치는 편집은 되지 않습니다. 맥은 지원하지 않습니다.
 
 ## 다운로드
 
-[Releases](https://github.com/rere1123rgb/videojoin/releases)에서 `videojoin-*.zip`을 받아 압축을 풀고 `videojoin.exe`를 실행합니다. 설치는 필요 없고 ffmpeg가 들어 있습니다. 윈도우 10/11(64비트)용입니다.
+1. [최신 버전](https://github.com/rere1123rgb/videojoin/releases/latest)에서 `videojoin-날짜.zip`을 받아 압축을 풉니다.
+2. `videojoin.exe`를 실행합니다.
 
-코드 서명이 없어서 처음 실행할 때 파란 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
+코드 서명(유료 인증서)이 없는 개인 프로그램이라 처음 실행할 때 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행**을 누르면 됩니다.
 
-켤 때 이 저장소의 최신 릴리스에서 새 판이 있는지만 확인합니다. 보내는 정보는 없습니다(통계·오류 전송 없음). 맥은 지원하지 않습니다.
+사용 방법과 화면 사진: [블로그 글](https://you-jam.tistory.com/1)
 
-## 라이선스
+## 자주 묻는 질문
 
-프로그램은 [MIT 라이선스](LICENSE)입니다. 함께 들어 있는 ffmpeg는 GPL v3이며, 버전과 소스 위치는 [licenses/THIRD_PARTY_NOTICES.txt](licenses/THIRD_PARTY_NOTICES.txt)에 있습니다.
+**어떤 파일을 넣을 수 있나요?**
+mp4, mov, avi, mkv, webm, wmv 등을 넣을 수 있고, 형식이 섞여 있어도 합칠 수 있습니다.
 
----
+**합치면 화질이 떨어지나요?**
+형식이 같은 영상을 편집 없이 합치면 다시 변환하지 않아 화질이 그대로입니다. 형식이 다르거나 편집을 넣으면 새로 변환합니다.
+
+**어떤 때는 금방 끝나고 어떤 때는 오래 걸려요.**
+새로 변환해야 할 때 오래 걸립니다. 흔들림 줄이기 같은 효과는 특히 오래 걸립니다.
+
+**인터넷 연결이 필요한가요?**
+기본적으로 필요 없습니다. 새 버전을 확인하고 받을 때만 접속하고, PC에서 보내는 정보는 없습니다.
 
 ## English
 
-Windows desktop app that joins multiple video files into one, with simple trimming, volume/brightness adjustment and transitions.
+**Korean only.** A free Windows 10/11 (64-bit) desktop app that joins multiple video files into one. Clips in the same format are joined without re-encoding; mixed sizes, frame rates and formats are converted to match. Also does basic trimming, volume and brightness adjustment, rotation and transitions. Download the zip from [Releases](https://github.com/rere1123rgb/videojoin/releases/latest), unzip it and run `videojoin.exe` (ffmpeg included).
 
-> The UI is available in Korean only.
-
-### Download
-
-See [Releases](https://github.com/rere1123rgb/videojoin/releases). Unzip and run `videojoin.exe` (ffmpeg included).
-
-### Build
+## 빌드 (Build)
 
 Requirements: Flutter (Windows desktop), Visual Studio Build Tools (C++), `tools/ffmpeg.exe` and `tools/ffprobe.exe` (not included in the repository).
 
@@ -40,6 +53,6 @@ powershell -ExecutionPolicy Bypass -File build_release.ps1 -Web
 
 Output: `dist/web/videojoin/`
 
-### License
+## 라이선스 (License)
 
-MIT (see [LICENSE](LICENSE)). The bundled ffmpeg binaries are GPL v3; version and source links are in [licenses/THIRD_PARTY_NOTICES.txt](licenses/THIRD_PARTY_NOTICES.txt).
+프로그램은 [MIT 라이선스](LICENSE)입니다. 함께 들어 있는 ffmpeg는 GPL v3이며, 버전과 소스 위치는 [licenses/THIRD_PARTY_NOTICES.txt](licenses/THIRD_PARTY_NOTICES.txt)에 있습니다.
