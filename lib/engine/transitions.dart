@@ -1,6 +1,7 @@
 import 'executor.dart';
 import 'models.dart';
 import 'planner.dart';
+import 'seek.dart';
 
 /// 겹치기 전환(디졸브·밀어내기 등) 계획과 ffmpeg 인자.
 ///
@@ -247,6 +248,8 @@ List<String> transitionArgs(
   final b = j.clipB;
   final d = j.d;
   final ds = _t(d);
+  final skA = SeekPlan(a.spec.path, j.rangeA.start);
+  final skB = SeekPlan(b.spec.path, j.rangeB.start);
 
   final args = <String>[
     '-hide_banner',
@@ -254,16 +257,14 @@ List<String> transitionArgs(
     '-y',
     '-progress',
     'pipe:1',
-    '-ss',
-    _t(j.rangeA.start),
+    ...skA.inputArgs,
     '-t',
-    _t(j.rangeA.length),
+    _t(skA.inputLength(j.rangeA.length)),
     '-i',
     a.spec.path,
-    '-ss',
-    _t(j.rangeB.start),
+    ...skB.inputArgs,
     '-t',
-    _t(j.rangeB.length),
+    _t(skB.inputLength(j.rangeB.length)),
     '-i',
     b.spec.path,
   ];
@@ -289,6 +290,7 @@ List<String> transitionArgs(
   String audioChain(
     Fx fx,
     ClipItem c,
+    SeekPlan sk,
     String input,
     String fade,
     String label,
@@ -298,17 +300,17 @@ List<String> transitionArgs(
       wind: s.polish.wind,
       gainDb: gainDb[c.id] ?? 0,
     );
-    return '[$input]${Executor.kAudioAlign},aresample=48000,aformat=channel_layouts=stereo,'
+    return '[$input]${c.spec.hasAudio ? sk.audio : ''}${Executor.kAudioAlign},aresample=48000,aformat=channel_layouts=stereo,'
         '${af.isEmpty ? '' : '$af,'}apad,atrim=0:$ds,'
         'afade=t=$fade:st=0:d=$ds[$label]';
   }
 
   final filter = [
-    '[0:v:0]${Executor.buildFilterChain(a, s, fx: unit.fx, stabFile: stabA)},${Executor.kVideoTailPad},trim=duration=$ds[va]',
-    '[1:v:0]${Executor.buildFilterChain(b, s, fx: j.fxB, stabFile: stabB)},${Executor.kVideoTailPad},trim=duration=$ds[vb]',
+    '[0:v:0]${skA.video(j.rangeA.length)}${Executor.buildFilterChain(a, s, fx: unit.fx, stabFile: stabA)},${Executor.kVideoTailPad},trim=duration=$ds[va]',
+    '[1:v:0]${skB.video(j.rangeB.length)}${Executor.buildFilterChain(b, s, fx: j.fxB, stabFile: stabB)},${Executor.kVideoTailPad},trim=duration=$ds[vb]',
     '[va][vb]xfade=transition=${j.style.xfade}:duration=$ds:offset=0[v]',
-    audioChain(unit.fx, a, inA, 'out', 'aa'),
-    audioChain(j.fxB, b, inB, 'in', 'ab'),
+    audioChain(unit.fx, a, skA, inA, 'out', 'aa'),
+    audioChain(j.fxB, b, skB, inB, 'in', 'ab'),
     '[aa][ab]amix=inputs=2:normalize=0:duration=longest[a]',
   ].join(';');
 

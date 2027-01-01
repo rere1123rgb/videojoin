@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -293,6 +294,28 @@ void main() {
     expect((r.vd - r.ad).abs(), lessThan(0.15));
     expect(r.dur, closeTo(4.0, 0.2));
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('바람 소리 줄이기: 소리가 늦어지거나 길이가 바뀌지 않는다', () async {
+    for (final sr in [44100, 48000]) {
+      final r = await Process.run(
+        _tools.ffmpegPath,
+        [
+          '-v', 'error', '-f', 'lavfi', '-i',
+          "aevalsrc='0.5*sin(2*PI*1000*t)*gte(t,1)':s=$sr:d=2",
+          '-af', Executor.kWindFilter.join(','), '-f', 's16le', '-',
+        ],
+        stdoutEncoding: null,
+      );
+      final b = ByteData.sublistView(Uint8List.fromList(r.stdout as List<int>));
+      final n = b.lengthInBytes ~/ 2;
+      var on = 0;
+      while (on < n && b.getInt16(on * 2, Endian.little).abs() < 4000) {
+        on++;
+      }
+      expect(n / sr, closeTo(2, 0.001));
+      expect(on / sr, closeTo(1, 0.002));
+    }
+  });
 
   test('흔들림 줄이기: 크기·길이 그대로, 화면 흔들림(YDIF)이 크게 줄고 .trf 를 쓴다', () async {
     final src = await shakyClip('shaky.mp4');

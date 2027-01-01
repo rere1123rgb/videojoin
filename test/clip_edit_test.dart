@@ -482,7 +482,7 @@ void main() {
         clip('c', edit: ClipEdit(keep: [r(0, 3)])),
       ]);
       expect(plan.losslessPossible, isFalse);
-      expect(plan.losslessBlockedReason, contains('2개 영상을 손봤기 때문에'));
+      expect(plan.losslessBlockedReason, contains('2개 영상을 편집했기 때문에'));
     });
 
     test('밝기만 바꿔도 무손실 불가', () {

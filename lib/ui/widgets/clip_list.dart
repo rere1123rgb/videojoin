@@ -208,7 +208,7 @@ Future<void> _sortByShot(BuildContext context, AppState state) async {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: Text('그만두기', style: TextStyle(fontSize: d.px(17))),
+          child: Text('취소', style: TextStyle(fontSize: d.px(17))),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, true),
@@ -256,24 +256,26 @@ Future<void> _sortByName(BuildContext context, AppState state) async {
               style: TextStyle(fontSize: d.px(16), color: AppColors.textSub),
             ),
             SizedBox(height: d.px(16)),
-            _OrderChoice(
-              title: '이름 그대로',
-              names: preview.plain,
-              onTap: () => Navigator.pop(ctx, false),
-            ),
-            SizedBox(height: d.px(10)),
-            _OrderChoice(
-              title: '날짜별로 묶기',
-              names: preview.smart,
-              onTap: () => Navigator.pop(ctx, true),
-            ),
+            // 고프로 이름이면 묶는 쪽이 맞을 때가 많아 위에 둔다.
+            for (final group in preview.goPro ? [true, false] : [false, true]) ...[
+              if (group == !preview.goPro) SizedBox(height: d.px(10)),
+              _OrderChoice(
+                title: !group
+                    ? '이름 그대로'
+                    : preview.goPro
+                    ? '녹화별로 묶기'
+                    : '날짜별로 묶기',
+                names: group ? preview.smart : preview.plain,
+                onTap: () => Navigator.pop(ctx, group),
+              ),
+            ],
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, null),
-          child: Text('그만두기', style: TextStyle(fontSize: d.px(17))),
+          child: Text('취소', style: TextStyle(fontSize: d.px(17))),
         ),
       ],
     ),
@@ -395,7 +397,7 @@ class _ClipTile extends StatelessWidget {
                       ? null
                       : () => showClipEditor(context, state, clip),
                   child: Tooltip(
-                    message: failed ? '' : '눌러서 손보기 (자르기·소리·밝기)',
+                    message: failed ? '' : '눌러서 편집 (자르기·소리·밝기)',
                     child: _Thumbnail(clip: clip),
                   ),
                 ),
@@ -753,7 +755,7 @@ class _EditButton extends StatelessWidget {
     final d = Dim.of(context);
     final fg = edited ? Colors.white : AppColors.primary;
     return Tooltip(
-      message: edited ? '손본 영상 · 다시 손보기' : '자르기 · 소리 · 밝기',
+      message: edited ? '편집한 영상 · 다시 편집' : '자르기 · 소리 · 밝기',
       child: Material(
         color: edited ? AppColors.primary : AppColors.primaryLight,
         borderRadius: BorderRadius.circular(d.px(8)),
@@ -770,7 +772,7 @@ class _EditButton extends StatelessWidget {
                 if (!compact) ...[
                   SizedBox(width: d.px(6)),
                   Text(
-                    edited ? '다시 손보기' : '손보기',
+                    edited ? '다시 편집' : '편집',
                     style: TextStyle(
                       fontSize: d.px(16),
                       fontWeight: FontWeight.w700,

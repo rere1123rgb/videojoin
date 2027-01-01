@@ -93,6 +93,25 @@ void main() {
     expect(short.length, 3, reason: '10초 기준이면 12초짜리도 잡힌다');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('모든 장면이 키프레임인 영상도 움직이는 곳을 멈춘 것으로 보지 않는다', () async {
+    final f = p.join(dir.path, 'allintra.mov');
+    // 천천히 움직임 15초 + 멈춤 15초 + 천천히 움직임 15초.
+    final r = await Process.run(_tools.ffmpegPath, [
+      '-v', 'error', '-y', '-f', 'lavfi',
+      '-i', 'testsrc2=s=640x360:r=30:d=45',
+      '-vf',
+      "setpts=PTS,select='lt(t,15)+gte(t,30)',setpts='if(lt(N,450),N,N+450)/30/TB',fps=30",
+      '-c:v', 'mjpeg', '-q:v', '5', f,
+    ]);
+    expect(r.exitCode, 0, reason: '${r.stderr}');
+    final spec = await Prober(_tools).probe(f);
+    final s = await StillFinder(_tools).measure(spec);
+    final spans = StillFinder.spansFrom(s, minSec: 5, duration: spec.durationSec);
+    expect(spans, hasLength(1), reason: '$spans');
+    expect(spans.single.start, closeTo(15, 1));
+    expect(spans.single.end, closeTo(30, 1));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('잰 값을 남겨 두고 다시 쓴다. 바뀐 파일·깨진 값은 다시 잰다', () async {
     final cache = Directory(p.join(dir.path, 'cache'));
     StillFinder.cacheDirOverride = cache;

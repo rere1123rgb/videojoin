@@ -88,7 +88,7 @@ void main() {
     ]);
     await t.tap(find.text('찍은 날짜순'));
     await t.pump();
-    await t.tap(find.text('그만두기'));
+    await t.tap(find.text('취소'));
     await t.pump();
     expect(_order(s), ['x', 'y']);
   });

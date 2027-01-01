@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:videojoin/engine/release_history.dart';
 import 'package:videojoin/engine/updater.dart';
 
 String _sha(List<int> b) => sha256.convert(b).toString();
@@ -82,6 +83,29 @@ void main() {
     test('정해진 문구가 아니면 첫 문구로', () {
       final m = UpdateManifest.parse(jsonEncode(_manifest(note: '아무거나')))!;
       expect(m.note, UpdateManifest.notes.first);
+    });
+
+    test('배포 도구의 알림 문구를 앱이 모두 안다', () {
+      final tool = File('tool/pack_update.ps1').readAsStringSync();
+      final block = RegExp(r'\$notes = @\{(.*?)\n\}', dotAll: true)
+          .firstMatch(tool)!
+          .group(1)!;
+      final notes = [
+        for (final m in RegExp(r"= '([^']+)'").allMatches(block)) m.group(1)!,
+      ];
+      expect(notes, hasLength(6));
+      expect(UpdateManifest.notes.toSet(), notes.toSet());
+      for (final n in notes) {
+        expect(UpdateManifest.parse(jsonEncode(_manifest(note: n)))!.note, n);
+      }
+    });
+
+    test('업데이트 내역은 최근 것부터이고 정해진 문구만 쓴다', () {
+      final dates = [for (final r in kReleaseHistory) r.date];
+      expect(dates, [...dates]..sort((a, b) => b.compareTo(a)));
+      for (final r in kReleaseHistory) {
+        expect(UpdateManifest.notes, contains(r.note));
+      }
     });
 
     test('빠진 값·이상한 값은 받지 않는다', () {

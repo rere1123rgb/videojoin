@@ -122,7 +122,7 @@ class _FxMenu extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    '고른 구간 ${formatClock(sel.lo)} ~ ${formatClock(sel.hi)}',
+                    '선택한 구간 ${formatClock(sel.lo)} ~ ${formatClock(sel.hi)}',
                     style: TextStyle(
                       fontSize: d.px(17),
                       fontWeight: FontWeight.w800,

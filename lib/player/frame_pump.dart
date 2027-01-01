@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../engine/ffmpeg_tools.dart';
 import '../engine/models.dart';
 import '../engine/rational.dart';
+import '../engine/seek.dart';
 import '../engine/suspend.dart';
 
 // 재생의 실제 일(ffmpeg 띄우기, 프레임 조립, 속도 맞추기, 끝 판정)은 전부 여기서
@@ -80,6 +81,12 @@ List<String> framePumpArgs(
 }) {
   final from = fromSec < 0 ? 0.0 : fromSec;
   final len = untilSec == null ? null : untilSec - from;
+  // 키프레임만 풀 때는 훑어보기라 정확한 시각이 필요 없다.
+  final sk = SeekPlan(
+    spec.path,
+    from,
+    lead: keyOnly ? 0 : SeekPlan.previewLead,
+  );
   final vf = <String>[
     // 빨리 보기: 시각을 줄여서 그 뒤의 fps 가 재생 시간 기준으로 장수를 고른다
     // (2배면 원본 두 장 중 한 장). -t 는 입력 쪽이라 원본 길이 그대로다.
@@ -107,9 +114,11 @@ List<String> framePumpArgs(
     '-v',
     'error',
     if (hwaccel) ...['-hwaccel', 'auto'],
-    '-ss',
-    from.toStringAsFixed(3),
-    if (len != null && len > 0) ...['-t', len.toStringAsFixed(3)],
+    ...sk.inputArgs,
+    if (len != null && len > 0) ...[
+      '-t',
+      sk.inputLength(len).toStringAsFixed(3),
+    ],
     ...extraInputArgs,
     // 아주 빠르게 감을 때(5·10배)는 키프레임만 푼다. 모든 장면을 풀면 PC 가
     // 따라가지 못한다. 키프레임은 보통 0.5~1초마다 있어 훑어보기엔 충분하다.
@@ -120,7 +129,7 @@ List<String> framePumpArgs(
     '-sn',
     '-dn',
     '-vf',
-    vf.join(','),
+    sk.video(len != null && len > 0 ? len : null) + vf.join(','),
     '-pix_fmt',
     'rgba',
     '-f',

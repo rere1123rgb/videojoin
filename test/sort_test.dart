@@ -124,6 +124,32 @@ void main() {
       expect(out[3], '가족여행 10464.mp4');
     });
 
+    test('번호가 10개를 넘거나 몇 개 빠져도 평범한 이름이다', () {
+      String img(int i) => 'IMG_${'$i'.padLeft(4, '0')}.mp4';
+      for (final seq in [
+        [for (var i = 1; i <= 12; i++) img(i)],
+        [for (var i = 1; i <= 120; i++) img(i)],
+        [for (var i = 95; i <= 130; i++) if (i % 7 != 0) img(i)],
+        [for (final i in [31, 52, 131, 207, 260, 345]) img(i)],
+      ]) {
+        expect(detectNameKeyOrder(seq).isPlain, isTrue, reason: '$seq');
+      }
+    });
+
+    test('날짜가 많거나 순번이 두 자리여도 날짜별로 묶는다', () {
+      final days = [
+        for (var day = 458; day <= 472; day++)
+          for (var n = 1; n <= 3; n++) 'E-${n}0$day.mp4',
+      ];
+      expect(sortedSmart([...days]..shuffle()), days);
+
+      final two = [
+        for (var day = 463; day <= 464; day++)
+          for (var n = 1; n <= 12; n++) 'E-${'$n'.padLeft(2, '0')}$day.mp4',
+      ];
+      expect(sortedSmart([...two]..shuffle()), two);
+    });
+
     test('다른 규칙(뒤 2자리가 상위 키)에도 통한다', () {
       final other = [
         'CAM_101.mp4', 'CAM_201.mp4', 'CAM_301.mp4', 'CAM_401.mp4',
@@ -132,6 +158,52 @@ void main() {
       final out = sortedSmart(other);
       expect(out.take(4).toList(),
           ['CAM_101.mp4', 'CAM_201.mp4', 'CAM_301.mp4', 'CAM_401.mp4']);
+    });
+  });
+
+  group('고프로', () {
+    void check(List<String> want) {
+      expect(detectNameKeyOrder(want).goPro, isTrue, reason: '$want');
+      expect(sortedSmart([...want]..shuffle()), want);
+    }
+
+    test('요즘 이름은 녹화별로 묶는다', () {
+      check(['GX010139.MP4', 'GX020139.MP4', 'GX010140.MP4', 'GX020140.MP4']);
+      check(['GX010141.MP4', 'GX020141.MP4', 'GX010142.MP4']);
+      check([
+        for (var r = 8; r <= 21; r++)
+          for (var c = 1; c <= 11; c++)
+            'GH${'$c'.padLeft(2, '0')}${'$r'.padLeft(4, '0')}.MP4',
+      ]);
+    });
+
+    test('GX 와 GH 가 섞이면 녹화 번호를 따른다', () {
+      check(['GX010141.MP4', 'GX020141.MP4', 'GH010142.MP4', 'GH020142.MP4']);
+    });
+
+    test('옛 이름은 GOPR 이 첫 파일이다', () {
+      check([
+        'GOPR0141.MP4', 'GP010141.MP4', 'GP020141.MP4',
+        'GOPR0142.MP4', 'GP010142.MP4',
+      ]);
+    });
+
+    test('이름순과 결과가 같으면 묻지 않는다', () {
+      for (final n in [
+        ['GX010141.MP4', 'GX020141.MP4', 'GX030141.MP4'],
+        ['GX010141.MP4', 'GX010142.MP4', 'GX010143.MP4', 'GX010144.MP4'],
+        ['GOPR0141.MP4', 'GP010141.MP4'],
+      ]) {
+        expect(detectNameKeyOrder(n).isPlain, isTrue, reason: '$n');
+      }
+    });
+
+    test('고프로가 아닌 이름이 섞이면 고프로로 보지 않는다', () {
+      expect(
+        detectNameKeyOrder(['GX010141.MP4', 'GX020141.MP4', 'GX010142.MP4', '가족.mp4'])
+            .goPro,
+        isFalse,
+      );
     });
   });
 }

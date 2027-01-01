@@ -36,7 +36,7 @@ class EditorHeader extends StatelessWidget {
         Icon(Icons.content_cut, color: AppColors.primary, size: d.px(26)),
         SizedBox(width: d.px(10)),
         Text(
-          '영상 손보기',
+          '영상 편집',
           style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
         ),
         SizedBox(width: d.px(14)),

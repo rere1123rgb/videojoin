@@ -315,7 +315,7 @@ void main() {
       await c.autoTrimEnds();
       expect(c.currentEdit.keep, isEmpty);
       expect(c.canUndo, isFalse);
-      expect(c.hint, contains('뺄 곳(까만 화면·멈춘 화면)이 없습니다'));
+      expect(c.hint, contains('뺄 곳(검은 화면·멈춘 화면)이 없습니다'));
     });
   });
 }

@@ -633,7 +633,7 @@ class ClipEditorController extends ChangeNotifier {
   bool apply() {
     stop();
     if (nothingLeft) {
-      showHint('남는 것이 없습니다. 뺀 구간을 눌러 [고른 구간 다시 넣기]로 살려 주세요.');
+      showHint('남는 것이 없습니다. 뺀 구간을 눌러 [선택한 구간 다시 넣기]로 살려 주세요.');
       return false;
     }
     state.setClipEdit(clip.id, currentEdit);

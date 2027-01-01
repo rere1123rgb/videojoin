@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../engine/release_history.dart';
 import '../engine/updater.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
@@ -155,7 +156,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   LinearProgressIndicator(value: progress, minHeight: d.px(10)),
                   SizedBox(height: d.px(6)),
                   Text(
-                    '새 버전을 받는 중… ${(progress * 100).toStringAsFixed(0)}%',
+                    '새 버전을 다운로드하는 중… ${(progress * 100).toStringAsFixed(0)}%',
                     style: TextStyle(
                       fontSize: d.px(15),
                       color: AppColors.textSub,
@@ -230,6 +231,16 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                       ? null
                       : (v) => s.setUpdateAuto(v),
                 ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: busy ? null : () => _showHistory(context),
+                    child: Text(
+                      '업데이트 내역 보기',
+                      style: TextStyle(fontSize: d.px(14)),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -237,7 +248,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             if (progress != null)
               TextButton(
                 onPressed: s.cancelUpdateDownload,
-                child: Text('그만 받기', style: TextStyle(fontSize: d.px(17))),
+                child: Text('다운로드 취소', style: TextStyle(fontSize: d.px(17))),
               )
             else ...[
               if (!available &&
@@ -282,6 +293,56 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       },
     );
   }
+}
+
+/// 지난 버전 몇 개에서 바뀐 것을 간단히 보여 주는 창.
+Future<void> _showHistory(BuildContext context) {
+  final scale = Dim.of(context).scale;
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => UiScale(
+      factor: scale,
+      child: Builder(
+        builder: (context) {
+          final d = Dim.of(context);
+          return AlertDialog(
+            scrollable: true,
+            title: Text(
+              '업데이트 내역',
+              style: TextStyle(fontSize: d.px(20), fontWeight: FontWeight.w700),
+            ),
+            content: SizedBox(
+              width: d.px(460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, r)
+                      in kReleaseHistory.take(kReleaseHistoryShown).indexed) ...[
+                    if (i > 0) SizedBox(height: d.px(14)),
+                    Text(
+                      '${r.date}  ·  ${r.note}',
+                      style: TextStyle(
+                        fontSize: d.px(15),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (r.items.isNotEmpty) _Bullets(items: r.items, size: 15),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text('닫기', style: TextStyle(fontSize: d.px(17))),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
 }
 
 /// 업데이트한 뒤 처음 켤 때 바뀐 내용을 보여 주는 창.
@@ -402,7 +463,8 @@ class _WhatsNewDialog extends StatelessWidget {
 /// 바뀐 것 목록(• 줄).
 class _Bullets extends StatelessWidget {
   final List<String> items;
-  const _Bullets({required this.items});
+  final double size;
+  const _Bullets({required this.items, this.size = 17});
 
   @override
   Widget build(BuildContext context) {
@@ -416,9 +478,9 @@ class _Bullets extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('•  ', style: TextStyle(fontSize: d.px(17))),
+                Text('•  ', style: TextStyle(fontSize: d.px(size))),
                 Expanded(
-                  child: Text(i, style: TextStyle(fontSize: d.px(17))),
+                  child: Text(i, style: TextStyle(fontSize: d.px(size))),
                 ),
               ],
             ),

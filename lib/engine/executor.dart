@@ -11,6 +11,7 @@ import 'fs_util.dart';
 import 'job_log.dart';
 import 'models.dart';
 import 'planner.dart';
+import 'seek.dart';
 import 'suspend.dart';
 import 'transitions.dart';
 
@@ -238,7 +239,7 @@ class Executor {
       );
       for (final c in valid.where((c) => !c.edit.isDefault)) {
         log.line(
-          '  손질: ${c.spec.fileName} '
+          '  편집: ${c.spec.fileName} '
           '[${c.ranges.map((r) => '${r.start.toStringAsFixed(2)}~${r.end.toStringAsFixed(2)}').join(', ')}] '
           '소리 ${c.edit.volume.label}, 밝기 ${c.edit.brightness.label}, '
           '${speedLabel(c.edit.speed)}, 조각 ${c.pieces.length}개',
@@ -644,6 +645,10 @@ class Executor {
       );
     }
     final clip = unit.clip;
+    final sk = SeekPlan(
+      clip.spec.path,
+      unit.trimmed ? unit.range.start : 0,
+    );
     final filter = buildFilterChain(
       clip,
       s,
@@ -662,7 +667,7 @@ class Executor {
       '-y',
       '-progress',
       'pipe:1',
-      if (unit.trimmed) ...['-ss', unit.range.start.toStringAsFixed(3)],
+      if (unit.trimmed) ...sk.inputArgs,
       '-i',
       clip.spec.path,
     ];
@@ -687,7 +692,7 @@ class Executor {
     // 소리가 늦게 시작하거나 일찍 끝나면 무음으로 채운다(aresample·apad).
     args.addAll(['-t', unit.duration.toStringAsFixed(3)]);
 
-    args.addAll(['-vf', '$filter,$kVideoTailPad']);
+    args.addAll(['-vf', '${sk.video()}$filter,$kVideoTailPad']);
     if (clip.spec.hasAudio) {
       final af = buildAudioFilter(
         unit.fx,
@@ -700,7 +705,7 @@ class Executor {
       );
       args.addAll([
         '-af',
-        [kAudioAlign, if (af.isNotEmpty) af, 'apad'].join(','),
+        sk.audio + [kAudioAlign, if (af.isNotEmpty) af, 'apad'].join(','),
       ]);
     }
     args.addAll(videoEncodeArgs(encoder, s));
@@ -826,9 +831,15 @@ class Executor {
   }
 
   /// 바람 소리 줄이기 필터.
+  ///
+  /// afftdn 은 소리를 0.025초 늦게 내보낸다(모든 표본율에서 같음). 그만큼 뒤를
+  /// 채우고 앞을 잘라야 화면과 맞고, 이음매마다 짧은 빈 소리가 생기지 않는다.
   static const kWindFilter = [
     'highpass=f=120:poles=2',
+    'apad=pad_dur=0.025',
     'afftdn=nr=12:nf=-40:tn=1',
+    'atrim=start=0.025',
+    'asetpts=PTS-0.025/TB',
   ];
 
   static double _dbToGain(double db) =>
@@ -1350,15 +1361,21 @@ class Executor {
     final mark = File('${file.path}.done');
     if (mark.existsSync() && file.existsSync()) return true;
     final len = range?.length ?? clip.spec.durationSec;
-    final chain = buildFilterChain(clip, s, fx: fx, stabDetect: name);
+    final sk = SeekPlan(clip.spec.path, range?.start ?? 0);
+    final chain =
+        sk.video(range?.length) +
+        buildFilterChain(clip, s, fx: fx, stabDetect: name);
     final args = [
       '-hide_banner',
       '-nostdin',
       '-y',
       '-progress',
       'pipe:1',
-      if (range != null) ...['-ss', range.start.toStringAsFixed(3)],
-      if (range != null) ...['-t', range.length.toStringAsFixed(3)],
+      if (range != null) ...[
+        ...sk.inputArgs,
+        '-t',
+        sk.inputLength(range.length).toStringAsFixed(3),
+      ],
       '-i',
       clip.spec.path,
       '-map',

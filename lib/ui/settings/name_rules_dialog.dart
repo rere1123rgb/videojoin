@@ -247,7 +247,7 @@ class _NameRulesDialogState extends State<_NameRulesDialog> {
                   ),
                 ),
                 if (_atFront) _faint(d, '날짜를 맨 앞에 두면 정할 필요가 없습니다'),
-                _title(d, '사이 글자'),
+                _title(d, '구분 문자'),
                 Row(
                   children: [
                     InkWell(
@@ -266,7 +266,7 @@ class _NameRulesDialogState extends State<_NameRulesDialog> {
                               ),
                             ),
                             Text(
-                              '사이에 글자 넣기',
+                              '구분 문자 넣기',
                               style: TextStyle(fontSize: d.px(17)),
                             ),
                           ],

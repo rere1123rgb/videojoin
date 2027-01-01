@@ -215,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
         state.isPaused ? '일시정지 중: ${running.title}' : '만드는 중: ${running.title}',
       );
     }
-    if (waiting > 0) lines.add('차례를 기다리는 작업: $waiting개');
+    if (waiting > 0) lines.add('순서를 기다리는 작업: $waiting개');
 
     final ok = await showDialog<bool>(
       context: context,
@@ -329,6 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final d = Dim.of(context);
     final state = widget.state;
     final n = state.pendingRestoreCount;
+    final stopped = state.pendingRestoreStopped;
 
     final resume = await showDialog<bool>(
       context: context,
@@ -352,9 +353,13 @@ class _HomeScreenState extends State<HomeScreen> {
         content: SizedBox(
           width: d.px(560),
           child: Text(
-            '지난번에 대기열에 걸어 둔 작업 $n개가 끝나지 않은 채로 '
-            '프로그램이 꺼졌습니다.\n'
-            '이어서 만들까요? 만들다 만 부분부터 계속합니다.',
+            stopped == n
+                ? '지난번에 중지했거나 실패한 작업 $n개가 남아 있습니다.\n'
+                      '대기열에 다시 올릴까요? [다시 시도]를 누르면 만들기 시작합니다.'
+                : '지난번에 대기열에 걸어 둔 작업 $n개가 끝나지 않은 채로 '
+                      '프로그램이 꺼졌습니다.\n'
+                      '이어서 만들까요? 만들다 만 부분부터 계속합니다.'
+                      '${stopped > 0 ? '\n중지했거나 실패한 작업 $stopped개는 [다시 시도]를 눌러야 시작합니다.' : ''}',
             style: TextStyle(fontSize: d.px(17)),
           ),
         ),
@@ -368,7 +373,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('이어서 만들기', style: TextStyle(fontSize: d.px(17))),
+            child: Text(
+              stopped == n ? '다시 올리기' : '이어서 만들기',
+              style: TextStyle(fontSize: d.px(17)),
+            ),
           ),
         ],
       ),
@@ -956,7 +964,7 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text('괜찮습니다', style: TextStyle(fontSize: d.px(17))),
+            child: Text('아니요', style: TextStyle(fontSize: d.px(17))),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
@@ -1474,7 +1482,7 @@ class _ShutdownBannerState extends State<_ShutdownBanner> {
                 ),
                 SizedBox(height: d.px(4)),
                 Text(
-                  '끄지 않으려면 오른쪽 단추를 눌러 주세요.',
+                  '끄지 않으려면 오른쪽 버튼을 눌러 주세요.',
                   style: TextStyle(fontSize: d.px(17), color: AppColors.text),
                 ),
               ],

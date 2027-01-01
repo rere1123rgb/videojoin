@@ -43,6 +43,12 @@ if (-not (Test-Path -LiteralPath $stampFile)) { throw "build-stamp.txt 가 없�
 $version = [long]((Get-Content -LiteralPath $stampFile -Raw).Trim())
 $date = '{0}.{1}.{2}' -f "$version".Substring(0, 4), "$version".Substring(4, 2), "$version".Substring(6, 2)
 
+# 업데이트 창의 [업데이트 내역 보기] 는 프로그램에 넣어 둔 목록을 보여 준다. 이번 것을 빠뜨리지 않게 한다.
+$history = Join-Path $repo 'lib\engine\release_history.dart'
+if (-not (Get-Content -LiteralPath $history -Raw -Encoding UTF8).Contains("ReleaseNote('$date'")) {
+  throw "release_history.dart 에 $date 내역이 없습니다. 맨 앞에 적고 다시 빌드하세요."
+}
+
 # 판이 섞이지 않게: 개인판은 서명이 있어야 하고, 공개용은 없어야 한다.
 $so = [IO.File]::ReadAllBytes((Join-Path $SourceDir 'data\app.so'))
 # 실행 파일 안의 글자는 UTF-8 이나 UTF-16 으로 들어 있다. 둘 다 본다.

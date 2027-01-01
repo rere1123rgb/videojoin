@@ -64,8 +64,16 @@ class UpdateManifest {
     required this.ffmpegId,
   });
 
-  /// 알림 문구는 정해진 셋 중 하나만 보인다(다른 글이 오면 첫 문구로).
-  static const notes = ['버그를 수정했습니다', '비정상 동작을 수정했습니다', '새로운 기능을 추가했습니다'];
+  /// 알림 문구는 정해진 것 중 하나만 보인다(다른 글이 오면 첫 문구로).
+  /// `tool/pack_update.ps1` 의 문구와 같아야 한다(테스트가 견준다).
+  static const notes = [
+    '버그를 수정했습니다',
+    '비정상 동작을 수정했습니다',
+    '표시되는 내용의 오류를 수정했습니다',
+    '문구를 수정했습니다',
+    '기능을 개선했습니다',
+    '새로운 기능을 추가했습니다',
+  ];
 
   /// 바뀐 것은 이만큼까지만 보인다.
   static const maxItems = 10;
@@ -336,7 +344,7 @@ class Updater {
       final res = await req.close().timeout(stallTimeout);
       if (res.statusCode != 200) {
         await res.drain<void>();
-        throw UpdateException('받기 실패(${res.statusCode})');
+        throw UpdateException('다운로드 실패(${res.statusCode})');
       }
       final sink = part.openWrite();
       var got = 0;
@@ -360,7 +368,7 @@ class Updater {
       }
       if (got != pkg.size) throw UpdateException('파일 크기가 맞지 않습니다');
       if (await fileSha256(part.path) != pkg.sha256) {
-        throw UpdateException('받은 파일이 손상되었습니다');
+        throw UpdateException('다운로드한 파일이 손상되었습니다');
       }
       if (dest.existsSync()) dest.deleteSync();
       part.renameSync(dest.path);

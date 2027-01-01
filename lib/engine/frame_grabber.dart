@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'ffmpeg_tools.dart';
 import 'models.dart';
+import 'seek.dart';
 
 /// 편집 화면에서 쓰는 "이 시각의 한 장면" 뽑기.
 ///
@@ -86,7 +87,9 @@ class FrameGrabber {
     final ms = (sec * 1000).round().clamp(0, 1 << 40);
     final outPath = p.join(
       cacheDirectory().path,
-      '${_fileKey(spec)}_${ms}_$width${keyOnly ? 'k' : ''}.jpg',
+      '${_fileKey(spec)}_${ms}_$width${keyOnly ? 'k' : ''}'
+      // 예전 방식으로 뽑은(조금 늦은) 장면을 다시 쓰지 않는다.
+      '${SeekPlan(spec.path, sec).lead > 0 ? 's' : ''}.jpg',
     );
     final f = File(outPath);
     if (f.existsSync() && f.lengthSync() > 0) return outPath;
@@ -96,12 +99,16 @@ class FrameGrabber {
       // 맨 끝 시각은 프레임이 없을 수 있다. 조금씩 앞으로 당겨 다시 시도한다.
       for (final back in const [0.0, 0.3, 1.0]) {
         final t = (sec - back) < 0 ? 0.0 : sec - back;
+        final sk = SeekPlan(
+          spec.path,
+          t,
+          lead: keyOnly ? 0 : SeekPlan.previewLead,
+        );
         final res = await runCaptured(tools.ffmpegPath, [
           '-hide_banner',
           '-nostdin',
           '-y',
-          '-ss',
-          t.toStringAsFixed(3),
+          ...sk.inputArgs,
           if (keyOnly) ...['-skip_frame', 'nokey'],
           '-i',
           spec.path,
@@ -109,7 +116,7 @@ class FrameGrabber {
           '1',
           '-an',
           '-vf',
-          'scale=$width:-2:flags=bilinear',
+          '${sk.video()}scale=$width:-2:flags=bilinear',
           '-q:v',
           '4',
           outPath,

@@ -126,15 +126,14 @@ extension AppStateClips on AppState {
   /// 평범한 정렬과 다른지 알려준다. 다를 때만 사용자에게 물어보면 된다.
   ///
   /// 돌려주는 두 목록은 각각의 방식으로 정렬한 파일명이다.
-  ({List<String> plain, List<String> smart})? nameSortPreview() {
-    if (clips.length < 4) return null;
+  ({List<String> plain, List<String> smart, bool goPro})? nameSortPreview() {
     final names = clips.map((c) => c.spec.fileName).toList();
     final order = detectNameKeyOrder(names);
     if (order.isPlain) return null;
 
     final plain = [...names]..sort(naturalCompare);
     final smart = [...names]..sort((a, b) => smartNameCompare(a, b, order));
-    return (plain: plain, smart: smart);
+    return (plain: plain, smart: smart, goPro: order.goPro);
   }
 
   void reverseOrder() {

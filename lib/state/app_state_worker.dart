@@ -116,6 +116,8 @@ extension AppStateWorker on AppState {
     final exec = Executor(tools: tools!, encoders: encoders, log: log);
     _executor = exec;
 
+    // 일시정지해 둔 작업을 밀어내고 시작하는 것이면 절전 막기가 풀려 있다.
+    KeepAwake.apply(keep: preventSleep);
     job.status = QueuedStatus.running;
     job.progress = 0;
     job.currentFile = '';
@@ -160,8 +162,13 @@ extension AppStateWorker on AppState {
                 if (!completer.isCompleted) completer.complete();
                 break;
               case JobStage.cancelled:
-                job.status = QueuedStatus.skipped;
-                job.errorMessage = '사용자가 취소했습니다.';
+                if (_yieldingId == job.id) {
+                  job.status = QueuedStatus.waiting;
+                  job.progress = 0;
+                } else {
+                  job.status = QueuedStatus.skipped;
+                  job.errorMessage = '사용자가 취소했습니다.';
+                }
                 if (!completer.isCompleted) completer.complete();
                 break;
               default:
@@ -178,6 +185,7 @@ extension AppStateWorker on AppState {
     await _sub?.cancel();
     _sub = null;
     _executor = null;
+    _yieldingId = null;
     notifyListeners();
   }
 

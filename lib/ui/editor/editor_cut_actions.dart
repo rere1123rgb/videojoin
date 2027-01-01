@@ -114,7 +114,7 @@ extension ClipEditorCutActions on ClipEditorController {
   void applySelection(bool keep) {
     final s = sel;
     if (s == null) {
-      showHint('먼저 아래 장면 띠를 마우스로 끌어서 구간을 고르세요.');
+      showHint('먼저 아래 타임라인을 마우스로 끌어서 구간을 선택하세요.');
       return;
     }
     stop();
@@ -139,7 +139,7 @@ extension ClipEditorCutActions on ClipEditorController {
   void keepOnlySelection() {
     final s = sel;
     if (s == null) {
-      showHint('먼저 아래 장면 띠를 마우스로 끌어서 구간을 고르세요.');
+      showHint('먼저 아래 타임라인을 마우스로 끌어서 구간을 선택하세요.');
       return;
     }
     stop();
@@ -148,7 +148,7 @@ extension ClipEditorCutActions on ClipEditorController {
       ..setRange(s.hi, dur, false)
       ..mergeSame();
     if (!next.pieces.any((p) => p.keep)) {
-      showHint('고른 구간은 이미 다 뺀 곳이라 남는 것이 없습니다.');
+      showHint('선택한 구간은 이미 다 뺀 곳이라 남는 것이 없습니다.');
       return;
     }
     remember();
@@ -324,7 +324,7 @@ extension ClipEditorCutActions on ClipEditorController {
     ];
     final cuts = autoTrimEdited(samples, kept);
     if (cuts == null) {
-      showHint('앞뒤에 뺄 곳(까만 화면·멈춘 화면)이 없습니다.');
+      showHint('앞뒤에 뺄 곳(검은 화면·멈춘 화면)이 없습니다.');
       return;
     }
     // 결과물 기준으로 앞뒤에서 몇 초가 빠지는지.
@@ -344,7 +344,7 @@ extension ClipEditorCutActions on ClipEditorController {
       return;
     }
     if (_sameKeep(next.toKeep(), pieces.toKeep())) {
-      showHint('앞뒤의 까만 화면·멈춘 화면은 이미 뺐습니다.');
+      showHint('앞뒤의 검은 화면·멈춘 화면은 이미 뺐습니다.');
       return;
     }
     stop();

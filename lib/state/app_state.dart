@@ -164,6 +164,14 @@ class AppState extends ChangeNotifier {
   List<StoredJob> _pendingRestore = const [];
   int get pendingRestoreCount => _pendingRestore.length;
 
+  /// 그 가운데 중지했거나 실패해서 [다시 시도] 를 눌러야 시작하는 작업 수.
+  int get pendingRestoreStopped =>
+      _pendingRestore.where((j) => j.status != QueuedStatus.waiting).length;
+
+  /// 다른 작업에 자리를 내주려고 멈추는 중인 작업. 멈추면 '중지함'이 아니라
+  /// 다시 대기 중이 된다.
+  String? _yieldingId;
+
   Timer? _suffixSaveTimer;
   int _jobSeq = 0;
 

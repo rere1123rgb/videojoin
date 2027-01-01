@@ -108,7 +108,7 @@ void main() {
 
       s.setClipEdit(s.clips[0].id, ClipEdit(keep: [r(0.5, 2.5)]));
       expect(s.plan!.losslessPossible, isFalse);
-      expect(s.plan!.losslessBlockedReason, contains('손봤기 때문에'));
+      expect(s.plan!.losslessBlockedReason, contains('편집했기 때문에'));
       expect(s.plan!.totalDuration, closeTo(before - s.clips[0].spec.durationSec + 2, 0.01));
 
       s.setClipEdit(s.clips[1].id, const ClipEdit(volume: VolumeLevel.mute));

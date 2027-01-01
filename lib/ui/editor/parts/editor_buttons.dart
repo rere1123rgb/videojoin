@@ -30,7 +30,7 @@ class PlayButton extends StatelessWidget {
               ),
               SizedBox(width: d.px(6)),
               Text(
-                playing ? '멈춤' : '재생',
+                playing ? '일시정지' : '재생',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: d.px(19),

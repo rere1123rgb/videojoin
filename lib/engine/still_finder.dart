@@ -88,7 +88,9 @@ class StillFinder {
       final f = _diskFile(spec);
       if (f == null || !f.existsSync()) return null;
       final j = jsonDecode(utf8.decode(gzip.decode(f.readAsBytesSync())));
-      if (j is! Map || j['key'] != keyOf(spec)) return null;
+      if (j is! Map || j['rule'] != _rule || j['key'] != keyOf(spec)) {
+        return null;
+      }
       final v = (j['v'] as List).cast<num>();
       if (v.length < 6 || v.length % 3 != 0) return null;
       try {
@@ -115,6 +117,7 @@ class StillFinder {
         gzip.encode(
           utf8.encode(
             jsonEncode({
+              'rule': _rule,
               'key': keyOf(spec),
               'v': [
                 for (final x in s) ...[x.t, x.diff, x.luma],
@@ -157,6 +160,12 @@ class StillFinder {
   /// 멈춘 구간 사이에 잠깐 움직인 것(지나가는 사람 등)은 이 길이까지 무시한다.
   static const double bridgeSec = 3;
 
+  /// 견주는 두 장면 사이의 최소 간격(초). 보통 키프레임 간격(0.5초 이상)보다 짧다.
+  static const double minGapSec = 0.4;
+
+  /// 재는 방법이 바뀌면 올린다. 다른 방법으로 잰 값은 다시 쓰지 않는다.
+  static const int _rule = 2;
+
   StillFinder(this.tools);
 
   /// 키프레임마다 잰 값. 실패하면 빈 목록. [onProgress] 는 0~1.
@@ -180,6 +189,10 @@ class StillFinder {
       '-i', spec.path,
       '-an', '-sn', '-dn',
       '-vf',
+      // 모든 장면이 키프레임인 영상(ProRes·MJPEG 등)이나 키프레임만 골라 풀지 못하는
+      // 형식(VP9)은 바로 옆 장면끼리 견주게 되어, 움직여도 멈춘 것으로 보인다.
+      // 적어도 [minGapSec] 는 떨어진 장면끼리 견준다.
+      "select='isnan(prev_selected_t)+gte(t-prev_selected_t,$minGapSec)',"
       // 아주 작게(64px) 줄여서 재면 카메라 잡음은 평균되어 사라지고, 화면이
       // 흘러가는 움직임만 남는다(예: 달리는 화면 39, 천천히 걷기 6,
       // 멈춤+강한 잡음 0.3, 까만 화면 0).

@@ -150,7 +150,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
                     child: Text(
-                      '계속 손보기',
+                      '계속 편집',
                       style: TextStyle(fontSize: d.px(17)),
                     ),
                   ),
@@ -204,7 +204,7 @@ class _ClipEditorDialogState extends State<ClipEditorDialog> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: Text('그만두기', style: TextStyle(fontSize: d.px(17))),
+                  child: Text('취소', style: TextStyle(fontSize: d.px(17))),
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, true),

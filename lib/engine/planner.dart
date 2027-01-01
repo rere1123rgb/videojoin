@@ -410,7 +410,7 @@ class JobPlan {
     } else if (edited.isNotEmpty) {
       // 그대로 이어붙이기는 키프레임 단위로만 자를 수 있어서 몇 초씩
       // 어긋난다. 소리·밝기는 아예 바꿀 수 없다.
-      blocked = '${edited.length}개 영상을 손봤기 때문에 다시 만들어야 합니다.';
+      blocked = '${edited.length}개 영상을 편집했기 때문에 다시 만들어야 합니다.';
     } else if (smoothTransitions) {
       blocked = '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.';
     } else if (fadeEnds) {

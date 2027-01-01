@@ -87,7 +87,7 @@ class _SeekStepDialogState extends State<_SeekStepDialog> {
     return AlertDialog(
       scrollable: true,
       title: Text(
-        '넘김 단위 바꾸기',
+        '이동 간격 바꾸기',
         style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
       ),
       content: SizedBox(
@@ -97,7 +97,7 @@ class _SeekStepDialogState extends State<_SeekStepDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '◀ ▶ 버튼 세 쌍과 방향키가 한 번에 넘기는 길이입니다.',
+              '◀ ▶ 버튼 세 쌍과 방향키가 한 번에 이동하는 길이입니다.',
               style: TextStyle(fontSize: d.px(16), color: AppColors.textSub),
             ),
             for (var i = 0; i < 3; i++) ...[

@@ -479,17 +479,17 @@ void main() {
       expect(find.text('영상 전체에 적용'), findsOneWidget);
       await drag(tester, 0.30, 0.50);
       expect(find.text('영상 전체에 적용'), findsNothing);
-      expect(find.textContaining('고른 구간 '), findsWidgets);
+      expect(find.textContaining('선택한 구간 '), findsWidgets);
       expect(find.textContaining('에 적용'), findsOneWidget);
-      await tester.tap(find.text('고르기 취소').first);
+      await tester.tap(find.text('선택 취소').first);
       await tester.pump();
       expect(find.text('영상 전체에 적용'), findsOneWidget);
       // 아래 효과 줄 옆의 [고르기 취소] 로도 풀린다.
       await drag(tester, 0.30, 0.50);
-      expect(find.text('고르기 취소'), findsNWidgets(2));
-      await tester.ensureVisible(find.text('고르기 취소').last);
+      expect(find.text('선택 취소'), findsNWidgets(2));
+      await tester.ensureVisible(find.text('선택 취소').last);
       await tester.pump();
-      await tester.tap(find.text('고르기 취소').last);
+      await tester.tap(find.text('선택 취소').last);
       await tester.pump();
       expect(find.text('영상 전체에 적용'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -577,7 +577,7 @@ void main() {
       await drag(tester, 0.30, 0.50);
       final r = strip(tester);
       await rightClick(tester, Offset(r.left + r.width * 0.40, r.center.dy));
-      expect(find.textContaining('고른 구간 '), findsWidgets);
+      expect(find.textContaining('선택한 구간 '), findsWidgets);
       expect(find.text('빼기'), findsOneWidget);
       expect(find.text('밝게'), findsWidgets);
       // 메뉴 안의 [밝게] (마지막으로 그려진 것)
@@ -642,7 +642,7 @@ void main() {
       expect(find.text('빼기'), findsNothing);
       expect(find.text('효과 지우기'), findsNothing);
       // 구간 선택은 그대로
-      expect(find.textContaining('고른 구간: '), findsOneWidget);
+      expect(find.textContaining('선택한 구간: '), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
       state.dispose();
     });
@@ -663,10 +663,10 @@ void main() {
           speedAt: const [Span(TimeRange(20, 40), 4.0)],
         ),
       );
-      expect(find.textContaining('고른 구간: '), findsNothing);
+      expect(find.textContaining('선택한 구간: '), findsNothing);
       final r = strip(tester);
       await rightClick(tester, Offset(r.left + r.width * 0.30, r.center.dy));
-      expect(find.textContaining('고른 구간: '), findsOneWidget);
+      expect(find.textContaining('선택한 구간: '), findsOneWidget);
       expect(find.text('효과 지우기'), findsOneWidget);
       await tester.tap(find.text('효과 지우기'));
       await tester.pump();

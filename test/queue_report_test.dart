@@ -82,4 +82,26 @@ void main() {
     expect(find.text('문제 보고'), findsNothing);
     s.dispose();
   });
+
+  testWidgets('만드는 중에 [다시 시도]를 누르면 언제 만들지 묻는다', (t) async {
+    final s = await withJob(t, QueuedStatus.skipped);
+    final j = s.queue.single;
+    s.queue.add(
+      QueuedJob(
+        id: 'r',
+        clips: j.clips,
+        settings: j.settings,
+        plan: j.plan,
+        status: QueuedStatus.running,
+      ),
+    );
+    await t.tap(find.text('다시 시도'));
+    await t.pumpAndSettle();
+    expect(find.text('지금 바로 만들기'), findsOneWidget);
+    expect(find.text('이 영상이 끝나면 만들기'), findsOneWidget);
+    await t.tap(find.text('취소'));
+    await t.pumpAndSettle();
+    expect(j.status, QueuedStatus.skipped, reason: '취소하면 그대로');
+    s.dispose();
+  });
 }

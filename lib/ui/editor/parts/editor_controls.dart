@@ -60,10 +60,10 @@ class EditorTransportRow extends StatelessWidget {
         step(1, false),
         step(2, false),
         Tooltip(
-          message: '◀ ▶ 버튼과 방향키가 넘기는 길이를 바꿉니다',
+          message: '◀ ▶ 버튼과 방향키가 이동하는 길이를 바꿉니다',
           // 설정이라 넘기는 버튼과 다르게 테두리·톱니바퀴로 구분한다.
           child: OutlineButton(
-            label: '넘김 단위 설정',
+            label: '이동 간격 설정',
             icon: Icons.settings,
             color: AppColors.textSub,
             onPressed: () async {
@@ -118,7 +118,7 @@ class EditorTransportRow extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '구간을 고를 때 재생 멈추기',
+                        '구간을 선택할 때 재생 멈추기',
                         style: TextStyle(
                           fontSize: d.px(15),
                           color: AppColors.textSub,
@@ -220,17 +220,17 @@ class EditorCutRow extends StatelessWidget {
                 runSpacing: d.px(8),
                 children: [
                   Tooltip(
-                    message: '지금 자리를 고를 구간의 시작으로 (I 키)',
+                    message: '지금 자리를 선택할 구간의 시작으로 (I 키)',
                     child: SmallButton(label: '여기를 구간 시작으로', onTap: c.markIn),
                   ),
                   Tooltip(
-                    message: '지금 자리를 고를 구간의 끝으로 (O 키)',
+                    message: '지금 자리를 선택할 구간의 끝으로 (O 키)',
                     child: SmallButton(label: '여기를 구간 끝으로', onTap: c.markOut),
                   ),
                   if (onlyRemoved)
                     ActionButton(
                       icon: Icons.add_circle_outline,
-                      label: '고른 구간 다시 넣기',
+                      label: '선택한 구간 다시 넣기',
                       color: AppColors.success,
                       onTap: () => c.applySelection(true),
                     )
@@ -238,15 +238,15 @@ class EditorCutRow extends StatelessWidget {
                     ActionButton(
                       icon: Icons.content_cut,
                       label: sel == null
-                          ? '고른 구간 빼기'
-                          : '고른 구간 빼기 (${formatClock(sel.hi - sel.lo)})',
+                          ? '선택한 구간 빼기'
+                          : '선택한 구간 빼기 (${formatClock(sel.hi - sel.lo)})',
                       color: AppColors.danger,
                       enabled: sel != null,
                       onTap: () => c.applySelection(false),
                     ),
                   ActionButton(
                     icon: Icons.crop,
-                    label: '고른 구간만 쓰기',
+                    label: '선택한 구간만 쓰기',
                     color: AppColors.primary,
                     enabled: sel != null && !onlyRemoved,
                     onTap: c.keepOnlySelection,
@@ -286,7 +286,7 @@ class _SelectionLine extends StatelessWidget {
     // 고른 것이 없으면 줄을 두지 않는다(설명 문구 없이 상태만).
     if (sel == null && !marking) return const SizedBox.shrink();
     final text = sel != null
-        ? '고른 구간: ${formatClock(sel.lo, precise: true)} ~ '
+        ? '선택한 구간: ${formatClock(sel.lo, precise: true)} ~ '
               '${formatClock(sel.hi, precise: true)}'
         : '구간 시작: ${formatClock(a!, precise: true)}';
     return Padding(
@@ -301,7 +301,7 @@ class _SelectionLine extends StatelessWidget {
             text,
             style: TextStyle(fontSize: d.px(15), fontWeight: FontWeight.w600),
           ),
-          SmallButton(label: '고르기 취소', onTap: c.clearSelection),
+          SmallButton(label: '선택 취소', onTap: c.clearSelection),
         ],
       ),
     );
@@ -394,11 +394,11 @@ class _EditorAdjustRowState extends State<EditorAdjustRow> {
               borderRadius: BorderRadius.circular(d.px(6)),
             ),
             child: Text(
-              '고른 구간 ${formatClock(sel.lo)} ~ ${formatClock(sel.hi)} 에 적용',
+              '선택한 구간 ${formatClock(sel.lo)} ~ ${formatClock(sel.hi)} 에 적용',
               style: TextStyle(fontSize: d.px(16), fontWeight: FontWeight.w700),
             ),
           ),
-          SmallButton(label: '고르기 취소', onTap: c.clearSelection),
+          SmallButton(label: '선택 취소', onTap: c.clearSelection),
           if (blocked)
             Text(
               '빠진 구간이라 효과를 걸 수 없습니다',
@@ -728,7 +728,7 @@ class _EditorStillPanelState extends State<EditorStillPanel> {
                   ),
                 Text(
                   '${formatClock(s.start)} ~ ${formatClock(s.end)}  '
-                  '(${formatStep(s.length)})${s.dark ? '  까만 화면' : ''}',
+                  '(${formatStep(s.length)})${s.dark ? '  검은 화면' : ''}',
                   style: TextStyle(
                     fontSize: d.px(16),
                     fontWeight: FontWeight.w600,

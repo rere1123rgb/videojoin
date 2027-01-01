@@ -172,6 +172,91 @@ void main() {
     again.dispose();
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('중지한 작업도 남고, 되살려도 저절로 시작하지 않는다', () async {
+    final s = await ready();
+    s.enableQueueStore(storePath);
+    await enqueueSlow(s, '중지복구');
+    await s.cancelRunning();
+    await waitUntil(() => !s.queueActive, const Duration(seconds: 60));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await s.prepareForExit();
+    s.dispose();
+
+    final again = AppState();
+    await again.init();
+    again.enableQueueStore(storePath);
+    expect(again.pendingRestoreCount, 1);
+    expect(again.pendingRestoreStopped, 1);
+    expect(await again.answerRestore(true), 0);
+    expect(again.queue.single.status, QueuedStatus.skipped);
+    expect(again.queueActive, isFalse);
+
+    // 목록에서 지우면 다음에 묻지 않는다.
+    again.clearFinished();
+    expect(File(storePath).existsSync(), isFalse);
+    again.dispose();
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('다시 시도를 지금 바로로 고르면 만들던 작업이 바로 뒤로 물러난다', () async {
+    final s = await ready();
+    await s.setPreventSleep(true);
+    await enqueueSlow(s, '양보_A');
+    await enqueueSlow(s, '양보_B');
+    await enqueueQuick(s, '양보_C', 'same_a.mp4');
+    final a = s.queue[0], b = s.queue[1], c = s.queue[2];
+
+    await s.cancelRunning();
+    expect(
+      await waitUntil(
+        () => b.status == QueuedStatus.running && b.progress > 0.01,
+        const Duration(seconds: 60),
+      ),
+      isTrue,
+    );
+    expect(a.status, QueuedStatus.skipped);
+
+    s.retryJob(a.id, now: true);
+    expect(
+      await waitUntil(
+        () => a.status == QueuedStatus.running,
+        const Duration(seconds: 60),
+      ),
+      isTrue,
+    );
+    expect(b.status, QueuedStatus.waiting, reason: '중지함이 되면 안 된다');
+    expect(s.queue.map((j) => j.id), [a.id, b.id, c.id]);
+
+    // A 가 비키면 C 가 아니라 B 가 저절로 이어진다. 이번 중지는 진짜 중지다.
+    await s.cancelRunning();
+    expect(
+      await waitUntil(
+        () => b.status == QueuedStatus.running,
+        const Duration(seconds: 60),
+      ),
+      isTrue,
+    );
+    expect(a.status, QueuedStatus.skipped);
+    expect(c.status, QueuedStatus.waiting);
+
+    // 일시정지한 작업도 비켜 준다.
+    await waitUntil(() => b.progress > 0.01, const Duration(seconds: 60));
+    s.pauseRunning();
+    s.retryJob(a.id, now: true);
+    expect(
+      await waitUntil(
+        () => a.status == QueuedStatus.running,
+        const Duration(seconds: 60),
+      ),
+      isTrue,
+    );
+    expect(b.status, QueuedStatus.waiting);
+    expect(s.isPaused, isFalse);
+    expect(KeepAwake.held, isTrue, reason: '일시정지 때 풀린 절전 막기를 다시 건다');
+
+    await s.prepareForExit();
+    s.dispose();
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('버리기를 고르면 남은 대기열이 지워진다', () async {
     final s = await ready();
     s.enableQueueStore(storePath);

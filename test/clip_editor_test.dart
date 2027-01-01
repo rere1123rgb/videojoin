@@ -287,8 +287,8 @@ void main() {
       expect(find.text('시작'), findsOneWidget, reason: '띠를 눌러도 남아 있어야 한다');
       await tester.tap(find.text('여기를 구간 끝으로'));
       await tester.pump();
-      expect(find.textContaining('고른 구간: '), findsOneWidget);
-      await tester.tap(find.textContaining('고른 구간 빼기 ('));
+      expect(find.textContaining('선택한 구간: '), findsOneWidget);
+      await tester.tap(find.textContaining('선택한 구간 빼기 ('));
       await tester.pump();
       await tester.tap(find.text('적용'));
       await tester.pump();
@@ -310,10 +310,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('여기를 구간 끝으로'));
       await tester.pump();
-      expect(find.textContaining('고른 구간: '), findsOneWidget);
-      await tester.tap(find.text('고르기 취소').first);
+      expect(find.textContaining('선택한 구간: '), findsOneWidget);
+      await tester.tap(find.text('선택 취소').first);
       await tester.pump();
-      expect(find.textContaining('고른 구간: '), findsNothing);
+      expect(find.textContaining('선택한 구간: '), findsNothing);
       expect(find.text('시작'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
       state.dispose();
@@ -332,7 +332,7 @@ void main() {
       await tester.pump();
       await g.up();
       await tester.pump();
-      await tester.tap(find.textContaining('고른 구간 빼기 ('));
+      await tester.tap(find.textContaining('선택한 구간 빼기 ('));
       await tester.pump();
       expect(find.text('빠짐'), findsOneWidget);
       await tester.tap(find.text('적용'));
@@ -352,8 +352,8 @@ void main() {
       final r = tester.getRect(find.byKey(const ValueKey('clip-editor-strip')));
       await tester.tapAt(Offset(r.left + r.width * 0.5, r.center.dy));
       await tester.pump();
-      expect(find.text('고른 구간 다시 넣기'), findsOneWidget);
-      await tester.tap(find.text('고른 구간 다시 넣기'));
+      expect(find.text('선택한 구간 다시 넣기'), findsOneWidget);
+      await tester.tap(find.text('선택한 구간 다시 넣기'));
       await tester.pump();
       expect(find.text('빠짐'), findsNothing);
       await tester.tap(find.text('적용'));
@@ -412,10 +412,10 @@ void main() {
     testWidgets('넘김 단위 바꾸기: 고르기·직접 적기·잘못된 값 막기 → 버튼과 키가 따른다',
         (tester) async {
       final (state, _) = await open(tester);
-      await tester.ensureVisible(find.text('넘김 단위 설정'));
-      await tester.tap(find.text('넘김 단위 설정'));
+      await tester.ensureVisible(find.text('이동 간격 설정'));
+      await tester.tap(find.text('이동 간격 설정'));
       await tester.pumpAndSettle();
-      expect(find.text('넘김 단위 바꾸기'), findsOneWidget, reason: '창 제목');
+      expect(find.text('이동 간격 바꾸기'), findsOneWidget, reason: '창 제목');
       // 3번(Shift) 줄에서 1분 고르기
       await tester.tap(find.text('1분').at(2));
       await tester.pump();
@@ -461,8 +461,8 @@ void main() {
       }
       await tester.tap(find.text('여기를 구간 끝으로'));
       await tester.pump();
-      expect(find.textContaining('고른 구간 빼기 (0:04)'), findsOneWidget);
-      await tester.tap(find.textContaining('고른 구간 빼기 ('));
+      expect(find.textContaining('선택한 구간 빼기 (0:04)'), findsOneWidget);
+      await tester.tap(find.textContaining('선택한 구간 빼기 ('));
       await tester.pump();
       await tester.tap(find.text('적용'));
       await tester.pump();
@@ -478,7 +478,7 @@ void main() {
       state.dispose();
     });
 
-    testWidgets('[처음 상태로] → [그만두기] 는 편집을 그대로 둔다', (tester) async {
+    testWidgets('[처음 상태로] → [취소] 는 편집을 그대로 둔다', (tester) async {
       final (state, clip) = await open(tester,
           edit: const ClipEdit(volume: VolumeLevel.low));
       await tester.tap(find.text('처음 상태로'));
@@ -486,7 +486,7 @@ void main() {
       expect(find.text('처음 상태로 되돌릴까요?'), findsOneWidget);
       expect(find.textContaining('바꾼 것(자르기·소리·밝기·속도·회전)을 모두 지웁니다'),
           findsOneWidget);
-      await tester.tap(find.text('그만두기'));
+      await tester.tap(find.text('취소').last);
       await tester.pump();
       expect(find.byType(AlertDialog), findsNothing);
       await tester.tap(find.text('적용'));
@@ -531,7 +531,7 @@ void main() {
       state.dispose();
     });
 
-    testWidgets('[취소]: 바꾼 게 있으면 묻고, [계속 손보기]·[버리기]', (tester) async {
+    testWidgets('[취소]: 바꾼 게 있으면 묻고, [계속 편집]·[버리기]', (tester) async {
       final (state, clip) = await open(tester,
           edit: const ClipEdit(volume: VolumeLevel.low));
       await tester.tap(find.text('처음 상태로'));
@@ -543,7 +543,7 @@ void main() {
       await tester.tap(find.text('취소'));
       await tester.pump();
       expect(find.text('바꾼 것을 버릴까요?'), findsOneWidget);
-      await tester.tap(find.text('계속 손보기'));
+      await tester.tap(find.text('계속 편집'));
       await tester.pump();
       expect(find.text('바꾼 것을 버릴까요?'), findsNothing);
       expect(find.byType(ClipEditorDialog), findsOneWidget);

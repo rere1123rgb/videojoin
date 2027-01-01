@@ -73,7 +73,11 @@ extension AppStateQueueStore on AppState {
             fadeEnds: sj.settings.fadeEnds,
             polish: sj.settings.polish,
           ),
-        ),
+          // 중지·실패한 작업은 저절로 시작하지 않는다.
+          status: sj.status,
+        )
+          ..errorMessage = sj.errorMessage
+          ..reportable = sj.reportable,
       );
     }
 
@@ -176,12 +180,15 @@ extension AppStateQueueStore on AppState {
   /// 끝난 작업 기록을 목록에서 지운다.
   void clearFinished() {
     queue.removeWhere((j) => j.isFinished);
+    _saveQueue();
     notifyListeners();
   }
 
   /// 실패했거나 취소한 작업을 다시 대기 상태로 돌린다.
   /// 중간 파일이 남아 있으면 이어서 진행된다.
-  void retryJob(String id) {
+  ///
+  /// [now] 면 지금 만들고 있는 작업을 바로 뒤로 물리고 이 작업부터 만든다.
+  void retryJob(String id, {bool now = false}) {
     for (final j in queue) {
       if (j.id == id &&
           (j.status == QueuedStatus.failed ||
@@ -191,9 +198,30 @@ extension AppStateQueueStore on AppState {
         j.progress = 0;
       }
     }
+    if (now) _makeRoomFor(id);
     _saveQueue();
     notifyListeners();
     unawaited(_pumpQueue());
+  }
+
+  /// [id] 를 맨 앞 차례로, 만들던 작업을 그 바로 다음 차례로 두고 멈춘다.
+  void _makeRoomFor(String id) {
+    final running = runningJob;
+    final i = queue.indexWhere(
+      (j) => j.id == id && j.status == QueuedStatus.waiting,
+    );
+    if (running == null || i < 0) return;
+    final job = queue.removeAt(i);
+    queue.remove(running);
+    final firstWaiting = queue.indexWhere(
+      (j) => j.status == QueuedStatus.waiting,
+    );
+    queue.insertAll(firstWaiting < 0 ? queue.length : firstWaiting, [
+      job,
+      running,
+    ]);
+    _yieldingId = running.id;
+    unawaited(_executor?.cancel());
   }
 
   void openFolderOf(QueuedJob job) {

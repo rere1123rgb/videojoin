@@ -13,7 +13,18 @@ class StoredJob {
   final List<({String path, int rotation, ClipEdit edit})> clips;
   final OutputSettings settings;
 
-  StoredJob({required this.clips, required this.settings});
+  /// 대기 중·중지함·실패 가운데 하나. 만들던 작업은 대기 중으로 읽는다.
+  final QueuedStatus status;
+  final String? errorMessage;
+  final bool reportable;
+
+  StoredJob({
+    required this.clips,
+    required this.settings,
+    this.status = QueuedStatus.waiting,
+    this.errorMessage,
+    this.reportable = false,
+  });
 }
 
 /// 아직 끝내지 못한 대기열을 파일로 남겨 둔다.
@@ -40,15 +51,11 @@ class QueueStore {
     return '$appData\\com.example\\videojoin\\pending_queue.json';
   }
 
-  /// 아직 끝나지 않은 작업(대기 중·만드는 중)만 적는다.
-  /// 실패했거나 사용자가 멈춘 작업은 되살릴 대상이 아니다.
+  /// 다 만든 작업만 빼고 적는다. 중지했거나 실패한 작업도 다시 시도할 수
+  /// 있으므로 남긴다.
   void save(List<QueuedJob> queue) {
     final pending = queue
-        .where(
-          (j) =>
-              j.status == QueuedStatus.waiting ||
-              j.status == QueuedStatus.running,
-        )
+        .where((j) => j.status != QueuedStatus.done)
         .toList();
     try {
       final file = File(path);
@@ -71,6 +78,12 @@ class QueueStore {
                   },
               ],
               'settings': _settingsToJson(j.settings),
+              if (j.status == QueuedStatus.failed ||
+                  j.status == QueuedStatus.skipped) ...{
+                'status': j.status.name,
+                if (j.errorMessage != null) 'error': j.errorMessage,
+                if (j.reportable) 'reportable': true,
+              },
             },
         ],
       };
@@ -109,7 +122,19 @@ class QueueStore {
           (m['settings'] as Map?)?.cast<String, dynamic>(),
         );
         if (clips.isEmpty || s == null) continue;
-        result.add(StoredJob(clips: clips, settings: s));
+        result.add(
+          StoredJob(
+            clips: clips,
+            settings: s,
+            status: switch (m['status']) {
+              'failed' => QueuedStatus.failed,
+              'skipped' => QueuedStatus.skipped,
+              _ => QueuedStatus.waiting,
+            },
+            errorMessage: m['error'] as String?,
+            reportable: m['reportable'] == true,
+          ),
+        );
       }
       return result;
     } on Object {

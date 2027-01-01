@@ -708,23 +708,59 @@ int naturalCompare(String a, String b) {
 ///
 /// 뒤에서 [tailDigits] 자리를 먼저 비교하고, 그 다음 앞부분을 비교한다.
 /// [tailDigits] 가 0 이면 평범한 자연 정렬과 같다.
+/// [goPro] 면 고프로 이름([_goProKey])으로 비교한다.
 class NameKeyOrder {
   final int groupIndex;
   final int digits;
   final int tailDigits;
+  final bool goPro;
 
   const NameKeyOrder({
     required this.groupIndex,
     required this.digits,
     required this.tailDigits,
-  });
+  }) : goPro = false;
 
-  bool get isPlain => tailDigits <= 0 || tailDigits >= digits;
+  const NameKeyOrder._goPro()
+    : groupIndex = -1,
+      digits = 0,
+      tailDigits = 0,
+      goPro = true;
+
+  bool get isPlain => !goPro && (tailDigits <= 0 || tailDigits >= digits);
 
   static const NameKeyOrder plain = NameKeyOrder(
     groupIndex: -1,
     digits: 0,
     tailDigits: 0,
+  );
+
+  static const NameKeyOrder goProOrder = NameKeyOrder._goPro();
+}
+
+final RegExp _goProNew = RegExp(
+  r'^(G[HXSP])(\d{2})(\d{4})(?!\d)',
+  caseSensitive: false,
+);
+final RegExp _goProFirst = RegExp(r'^GOPR(\d{4})(?!\d)', caseSensitive: false);
+
+/// 고프로 이름을 녹화 번호·종류·쪼갠 순번으로 나눈다. 고프로 이름이 아니면 null.
+///
+/// 긴 녹화는 여러 파일로 쪼개지는데 쪼갠 순번이 녹화 번호보다 앞에 온다.
+///   요즘: GX010141, GX020141 (GH 는 H.264, GS 는 360도)
+///   옛날: GOPR0141, GP010141, GP020141 (첫 파일만 GOPR)
+/// 그래서 이름순으로는 여러 녹화의 첫 파일끼리, 둘째 파일끼리 모인다.
+({int recording, String kind, int chapter})? _goProKey(String name) {
+  final first = _goProFirst.firstMatch(name);
+  if (first != null) {
+    return (recording: int.parse(first.group(1)!), kind: 'GP', chapter: 0);
+  }
+  final m = _goProNew.firstMatch(name);
+  if (m == null) return null;
+  return (
+    recording: int.parse(m.group(3)!),
+    kind: m.group(1)!.toUpperCase(),
+    chapter: int.parse(m.group(2)!),
   );
 }
 
@@ -748,23 +784,34 @@ final RegExp _digitRun = RegExp(r'\d+');
 /// 이름순으로 정렬해 넘겨주므로(E-10463, E-10464, E-10465, E-20463 ...)
 /// 변화 패턴이 정반대로 나와 감지에 실패했다.
 ///
-/// 그래서 순서와 무관한 방법을 쓴다. **숫자를 앞/뒤로 잘라볼 수 있는 모든
-/// 지점을 시도해 보고, 평범한 정렬과 결과가 달라지는 첫 분할을 채택한다.**
-/// 순번이 그냥 증가하는 평범한 파일명(IMG_0001, IMG_0002 ...)은 어디서 잘라도
-/// 결과가 같으므로 자연히 걸러진다.
+/// 그래서 순서와 무관하게 **숫자의 생김새**만 본다. 앞부분이 묶음마다 다시
+/// 처음부터 세는 순번이면(1·2·3 | 0463, 1·2·3 | 0464) 그 자리에서 나눈다.
+///
+/// 정렬 결과가 달라지는지만 보면 안 된다. IMG_0001~0012 도 끝 한 자리로
+/// 나누면 결과가 달라져서, 평범한 번호에까지 물어보고 10, 1, 11, 2 로 섞었다.
 ///
 /// 어느 쪽이 맞는지는 파일명만으로 확정할 수 없다. 그래서 이 함수는 후보를
 /// 고를 뿐이고, 최종 판단은 사용자가 두 순서를 눈으로 보고 내린다.
 NameKeyOrder detectNameKeyOrder(List<String> fileNames) {
-  if (fileNames.length < 4) return NameKeyOrder.plain;
+  if (fileNames.length < 2) return NameKeyOrder.plain;
+  final plainSorted = [...fileNames]..sort(naturalCompare);
 
-  // 파일이 아주 많으면 앞부분 표본만으로 판단한다. 분할 후보마다 전체를
-  // 정렬해 보는 비용이 커지기 때문이다.
-  final sample = fileNames.length > 80 ? fileNames.sublist(0, 80) : fileNames;
+  bool differs(NameKeyOrder order) => !_sameOrder(
+    plainSorted,
+    [...fileNames]..sort((a, b) => smartNameCompare(a, b, order)),
+  );
+
+  if (fileNames.every((n) => _goProKey(n) != null)) {
+    return differs(NameKeyOrder.goProOrder)
+        ? NameKeyOrder.goProOrder
+        : NameKeyOrder.plain;
+  }
+
+  if (fileNames.length < 4) return NameKeyOrder.plain;
 
   // 확장자를 떼고 숫자 덩어리만 뽑는다.
   final rows = <List<String>>[];
-  for (final name in sample) {
+  for (final name in fileNames) {
     final stem = name.contains('.')
         ? name.substring(0, name.lastIndexOf('.'))
         : name;
@@ -777,28 +824,50 @@ NameKeyOrder detectNameKeyOrder(List<String> fileNames) {
   final groupCount = rows.first.length;
   if (rows.any((r) => r.length != groupCount)) return NameKeyOrder.plain;
 
-  final plainSorted = [...sample]..sort(naturalCompare);
-
   for (var g = 0; g < groupCount; g++) {
     final col = rows.map((r) => r[g]).toList();
 
     // 자릿수가 제각각이면 자리 단위로 자르는 게 의미 없다.
     final len = col.first.length;
-    if (len < 2 || col.any((s) => s.length != len)) continue;
+    if (len < 3 || col.any((s) => s.length != len)) continue;
 
-    // 이 덩어리가 파일마다 다른가? 전부 같으면 키가 될 수 없다.
-    if (col.toSet().length < 2) continue;
-
-    // 뒤에서 1자리부터 차례로 잘라 본다.
-    for (var tail = 1; tail < len; tail++) {
-      final order = NameKeyOrder(groupIndex: g, digits: len, tailDigits: tail);
-      final smartSorted = [...sample]
-        ..sort((a, b) => smartNameCompare(a, b, order));
-      if (!_sameOrder(plainSorted, smartSorted)) return order;
+    // 순번은 한두 자리, 묶음 번호는 두 자리 이상으로 본다.
+    for (var head = 1; head <= 2 && len - head >= 2; head++) {
+      if (!_looksLikeCounterFirst(col, head)) continue;
+      final order = NameKeyOrder(
+        groupIndex: g,
+        digits: len,
+        tailDigits: len - head,
+      );
+      if (differs(order)) return order;
     }
   }
 
   return NameKeyOrder.plain;
+}
+
+/// 숫자들의 앞 [head] 자리가 묶음(나머지 자리)마다 다시 세는 순번처럼 보이는지.
+bool _looksLikeCounterFirst(List<String> numbers, int head) {
+  final distinct = numbers.toSet().toList()..sort();
+
+  // 촘촘히 이어지는 번호는 그냥 하나씩 늘어난 것이다(몇 개 지웠더라도).
+  final lo = BigInt.parse(distinct.first);
+  final hi = BigInt.parse(distinct.last);
+  if (hi - lo < BigInt.from(distinct.length * 4)) return false;
+
+  final groups = <String, Set<String>>{};
+  for (final s in distinct) {
+    groups.putIfAbsent(s.substring(head), () => {}).add(s.substring(0, head));
+  }
+  if (!groups.values.any((h) => h.length > 1)) return false;
+
+  // 순번의 첫 자리가 0 이면 두 자리 순번(01, 02 … 12)을 반으로 자른 것이다.
+  final first = distinct.first.substring(0, head);
+  if (int.parse(first) == 0) return false;
+
+  // 다시 세는 순번이면 묶음 대부분이 같은 번호에서 시작한다.
+  final restarted = groups.values.where((h) => h.contains(first)).length;
+  return restarted * 2 >= groups.length;
 }
 
 bool _sameOrder(List<String> a, List<String> b) {
@@ -812,6 +881,16 @@ bool _sameOrder(List<String> a, List<String> b) {
 /// [order] 가 가리키는 자리를 상위 키로 삼아 비교한다.
 int smartNameCompare(String a, String b, NameKeyOrder order) {
   if (order.isPlain) return naturalCompare(a, b);
+
+  if (order.goPro) {
+    final ga = _goProKey(a);
+    final gb = _goProKey(b);
+    if (ga == null || gb == null) return naturalCompare(a, b);
+    var c = ga.recording - gb.recording;
+    if (c == 0) c = ga.kind.compareTo(gb.kind);
+    if (c == 0) c = ga.chapter - gb.chapter;
+    return c != 0 ? c : naturalCompare(a, b);
+  }
 
   final ka = _keyOf(a, order);
   final kb = _keyOf(b, order);

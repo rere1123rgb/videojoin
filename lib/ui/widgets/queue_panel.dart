@@ -348,6 +348,48 @@ class _JobRow extends StatelessWidget {
     );
   }
 
+  /// 중지·실패한 작업을 다시 건다. 다른 작업을 만드는 중이면 언제 만들지 묻는다.
+  Future<void> _retry(BuildContext context) async {
+    if (state.runningJob == null) {
+      state.retryJob(job.id);
+      return;
+    }
+    final d = Dim.of(context);
+    final now = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          '지금 다른 영상을 만들고 있습니다',
+          style: TextStyle(fontSize: d.px(22), fontWeight: FontWeight.w700),
+        ),
+        content: SizedBox(
+          width: d.px(560),
+          child: Text(
+            '이 작업을 언제 만들까요?',
+            style: TextStyle(fontSize: d.px(17)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('취소', style: TextStyle(fontSize: d.px(17))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('이 영상이 끝나면 만들기', style: TextStyle(fontSize: d.px(17))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('지금 바로 만들기', style: TextStyle(fontSize: d.px(17))),
+          ),
+        ],
+      ),
+    );
+    if (now == null) return;
+    state.retryJob(job.id, now: now);
+  }
+
   /// 아직 순서를 기다리는 작업을 편집기로 되돌린다.
   ///
   /// 설정 화면을 따로 만들지 않고 원래 편집기를 그대로 쓴다.
@@ -391,7 +433,7 @@ class _JobRow extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text('그만두기', style: TextStyle(fontSize: d.px(17))),
+              child: Text('취소', style: TextStyle(fontSize: d.px(17))),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
@@ -500,14 +542,14 @@ class _JobRow extends StatelessWidget {
           if (state.waitingCount > 1) ...[
             _OrderArrow(
               icon: Icons.arrow_upward,
-              tooltip: '차례를 앞으로',
+              tooltip: '순서를 앞으로',
               onPressed: state.isFirstWaiting(job.id)
                   ? null
                   : () => state.moveQueued(job.id, -1),
             ),
             _OrderArrow(
               icon: Icons.arrow_downward,
-              tooltip: '차례를 뒤로',
+              tooltip: '순서를 뒤로',
               onPressed: state.isLastWaiting(job.id)
                   ? null
                   : () => state.moveQueued(job.id, 1),
@@ -567,7 +609,7 @@ class _JobRow extends StatelessWidget {
           OutlineButton(
             label: '다시 시도',
             icon: Icons.refresh,
-            onPressed: () => state.retryJob(job.id),
+            onPressed: () => _retry(context),
           ),
           SizedBox(width: d.px(8)),
           // 같은 설정으로 다시 해 봐야 또 실패할 수 있다.
