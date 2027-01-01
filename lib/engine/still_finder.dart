@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import 'ffmpeg_tools.dart';
 import 'models.dart';
 import 'suspend.dart';
@@ -52,6 +54,98 @@ class StillFinder {
   static String keyOf(VideoSpec spec) =>
       '${spec.path}|${spec.fileSize}|${spec.fileModified.millisecondsSinceEpoch}';
 
+  /// 잰 값을 남겨 두는 곳. 껐다 켜도 같은 영상은 다시 재지 않는다.
+  /// 시험에서는 [cacheDirOverride] 를 줄 때만 쓴다.
+  static Directory? cacheDirOverride;
+  static Directory? _diskDir() {
+    final o = cacheDirOverride;
+    if (o == null && Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    final base =
+        Platform.environment['LOCALAPPDATA'] ??
+        Platform.environment['APPDATA'] ??
+        Directory.systemTemp.path;
+    return o ?? Directory(p.join(base, 'videojoin', 'stills'));
+  }
+
+  static File? _diskFile(VideoSpec spec) {
+    final dir = _diskDir();
+    if (dir == null) return null;
+    var hash = 0x811c9dc5;
+    for (final unit in utf8.encode(keyOf(spec))) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return File(
+      p.join(dir.path, '${hash.toRadixString(16)}_${spec.fileSize}.json.gz'),
+    );
+  }
+
+  /// 남겨 둔 값. 없거나 깨졌거나 다른 파일의 것이면 null.
+  static List<StillSample>? _load(VideoSpec spec) {
+    try {
+      final f = _diskFile(spec);
+      if (f == null || !f.existsSync()) return null;
+      final j = jsonDecode(utf8.decode(gzip.decode(f.readAsBytesSync())));
+      if (j is! Map || j['key'] != keyOf(spec)) return null;
+      final v = (j['v'] as List).cast<num>();
+      if (v.length < 6 || v.length % 3 != 0) return null;
+      try {
+        // 마지막으로 쓴 때를 적어 둔다([prune] 의 기준).
+        f.setLastModifiedSync(DateTime.now());
+      } on Object {
+        // 무시
+      }
+      return [
+        for (var i = 0; i < v.length; i += 3)
+          StillSample(v[i].toDouble(), v[i + 1].toDouble(), v[i + 2].toDouble()),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  static void _save(VideoSpec spec, List<StillSample> s) {
+    try {
+      final f = _diskFile(spec);
+      if (f == null) return;
+      f.parent.createSync(recursive: true);
+      f.writeAsBytesSync(
+        gzip.encode(
+          utf8.encode(
+            jsonEncode({
+              'key': keyOf(spec),
+              'v': [
+                for (final x in s) ...[x.t, x.diff, x.luma],
+              ],
+            }),
+          ),
+        ),
+      );
+    } on Object {
+      // 못 남기면 다음에 다시 잰다.
+    }
+  }
+
+  /// 마지막으로 쓴 지 [unused] 가 지난 것을 지운다(영상 1시간에 수십 KB).
+  static void prune({Duration unused = const Duration(days: 90)}) {
+    try {
+      final dir = _diskDir();
+      if (dir == null || !dir.existsSync()) return;
+      final limit = DateTime.now().subtract(unused);
+      for (final f in dir.listSync().whereType<File>()) {
+        try {
+          if (f.lastModifiedSync().isBefore(limit)) f.deleteSync();
+        } on Object {
+          // 무시
+        }
+      }
+    } on Object {
+      // 무시
+    }
+  }
+
   final FFTools tools;
 
   /// 이보다 차이가 작으면 멈춘 것으로 본다.
@@ -66,13 +160,22 @@ class StillFinder {
   StillFinder(this.tools);
 
   /// 키프레임마다 잰 값. 실패하면 빈 목록. [onProgress] 는 0~1.
+  /// 남겨 둔 값이 있으면 그것을 돌려준다([fresh] 면 다시 잰다).
   Future<List<StillSample>> measure(
     VideoSpec spec, {
     void Function(double)? onProgress,
     bool Function()? cancelled,
+    bool fresh = false,
   }) async {
+    if (!fresh) {
+      final saved = _load(spec);
+      if (saved != null) return saved;
+    }
     final args = [
       '-hide_banner', '-nostdin', '-v', 'info',
+      // mp4·mov 는 키프레임 위치를 알고 있어서, 나머지는 디스크에서 읽지도 않는다
+      // (4K 100Mbps 100초: 1266MB → 84MB, HDD 에서 23초 → 6초).
+      '-discard:v', 'nokey',
       '-skip_frame', 'nokey',
       '-i', spec.path,
       '-an', '-sn', '-dn',
@@ -138,7 +241,9 @@ class StillFinder {
           if (dur > 0) onProgress?.call((t / dur).clamp(0.0, 1.0));
         }
       }
-      await proc.exitCode;
+      // 끝까지 제대로 잰 것만 남긴다.
+      final code = await proc.exitCode;
+      if (!killed && code == 0 && samples.length >= 2) _save(spec, samples);
     } finally {
       watch.cancel();
     }

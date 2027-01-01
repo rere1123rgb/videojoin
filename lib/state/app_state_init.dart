@@ -81,6 +81,7 @@ extension AppStateInit on AppState {
     JobLog.prune();
     Thumbnailer.prune();
     FrameGrabber.prune();
+    StillFinder.prune();
     AudioPrep.prune();
 
     initialized = true;

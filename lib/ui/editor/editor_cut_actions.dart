@@ -203,6 +203,7 @@ extension ClipEditorCutActions on ClipEditorController {
         refresh();
       },
       cancelled: () => disposed,
+      fresh: again,
     );
     if (disposed) return;
     stillSearching = false;

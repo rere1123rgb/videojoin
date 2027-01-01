@@ -93,6 +93,51 @@ void main() {
     expect(short.length, 3, reason: '10초 기준이면 12초짜리도 잡힌다');
   }, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('잰 값을 남겨 두고 다시 쓴다. 바뀐 파일·깨진 값은 다시 잰다', () async {
+    final cache = Directory(p.join(dir.path, 'cache'));
+    StillFinder.cacheDirOverride = cache;
+    addTearDown(() => StillFinder.cacheDirOverride = null);
+    final spec = await Prober(_tools).probe(path);
+    final a = await StillFinder(_tools).measure(spec);
+    final f = cache.listSync().whereType<File>().single;
+    // ignore: avoid_print
+    print('영상 ${spec.durationSec.round()}초, 값 ${a.length}개 → ${f.lengthSync()} 바이트');
+    // ffmpeg 이 없어도 남겨 둔 값으로 나온다.
+    final none = FFTools(ffmpegPath: 'none.exe', ffprobePath: 'none.exe');
+    final b = await StillFinder(none).measure(spec);
+    expect([for (final x in b) (x.t, x.diff, x.luma)], [
+      for (final x in a) (x.t, x.diff, x.luma),
+    ]);
+    await expectLater(
+      StillFinder(none).measure(spec, fresh: true),
+      throwsA(isA<ProcessException>()),
+    );
+    f.writeAsStringSync('깨짐');
+    expect((await StillFinder(_tools).measure(spec)).length, a.length);
+    File(path).setLastModifiedSync(DateTime(2020));
+    final changed = await Prober(_tools).probe(path);
+    await expectLater(
+      StillFinder(none).measure(changed),
+      throwsA(isA<ProcessException>()),
+    );
+    // 중간에 멈춘 것은 남기지 않는다.
+    await StillFinder(_tools).measure(changed, cancelled: () => true);
+    expect(cache.listSync().length, 1);
+    // 90일 넘게 안 쓴 것만 지운다. 쓰면 다시 90일.
+    final old = DateTime.now().subtract(const Duration(days: 91));
+    f.setLastModifiedSync(DateTime.now().subtract(const Duration(days: 89)));
+    StillFinder.prune();
+    expect(f.existsSync(), isTrue);
+    File(path).setLastModifiedSync(spec.fileModified);
+    f.setLastModifiedSync(old);
+    await StillFinder(none).measure(await Prober(_tools).probe(path));
+    StillFinder.prune();
+    expect(f.existsSync(), isTrue, reason: '방금 썼다');
+    f.setLastModifiedSync(old);
+    StillFinder.prune();
+    expect(f.existsSync(), isFalse);
+  }, timeout: const Timeout(Duration(minutes: 3)));
+
   test('짧은 움직임(3초 이하)은 다리를 놓아 한 구간으로', () {
     final s = <StillSample>[
       for (var t = 0; t <= 60; t++)
