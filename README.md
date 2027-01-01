@@ -34,6 +34,12 @@
 **영상 순서가 뒤섞였어요. 찍은 순서대로 정렬할 수 있나요?**
 네. [찍은 날짜순]을 누릅니다. 이름순으로 정렬하거나 끌어서 바꿀 수도 있습니다.
 
+**고프로 영상은 순서가 섞이지 않나요?**
+고프로는 길게 찍으면 영상이 여러 파일로 나뉩니다. [이름순]을 누르고 [녹화별로 묶기]를 고르면 녹화한 순서대로 놓입니다.
+
+- 이름순: GX010139 → GX010140 → GX020139 (139번 녹화가 중간에 끊김)
+- 녹화별로 묶기: GX010139 → GX020139 → GX010140
+
 **어떤 파일을 넣을 수 있나요?**
 mp4, mov, avi, mkv, webm, wmv 등을 넣을 수 있고, 형식이 섞여 있어도 합칠 수 있습니다.
 
@@ -45,7 +51,7 @@ mp4, mov, avi, mkv, webm, wmv 등을 넣을 수 있고, 형식이 섞여 있어�
 
 ## English
 
-**Korean only.** A free Windows 10/11 (64-bit) desktop app that joins multiple video files into one. Clips in the same format are joined without re-encoding; mixed sizes, frame rates and formats are converted to match. Also does basic trimming, volume and brightness adjustment, rotation and transitions. Download the zip from [Releases](https://github.com/rere1123rgb/videojoin/releases/latest), unzip it and run `videojoin.exe` (ffmpeg included).
+**Korean only.** A free Windows 10/11 (64-bit) desktop app that joins multiple video files into one. Clips in the same format are joined without re-encoding; mixed sizes, frame rates and formats are converted to match. Split GoPro recordings can be sorted by recording. Also does basic trimming, volume and brightness adjustment, rotation and transitions. Download the zip from [Releases](https://github.com/rere1123rgb/videojoin/releases/latest), unzip it and run `videojoin.exe` (ffmpeg included).
 
 ## 빌드 (Build)
 
