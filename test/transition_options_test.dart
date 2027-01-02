@@ -241,7 +241,7 @@ void main() {
       final plan = JobPlan.analyze([_clip('a'), _clip('b')],
           smoothTransitions: true, fadeEnds: true);
       expect(plan.losslessBlockedReason,
-          '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.');
+          '장면 전환 효과를 켜면 다시 만들어야 합니다.');
     });
 
     test('기본은 막지 않는다', () {
@@ -550,7 +550,7 @@ void main() {
       await tester.pumpWidget(build());
       expect(find.text('흰 화면 거치기'), findsNothing);
 
-      await tester.tap(find.text('영상 사이를 부드럽게 넘기기'));
+      await tester.tap(find.text('장면 전환 효과'));
       await tester.pump();
       expect(state.smoothTransitions, isTrue);
       expect(find.text('흰 화면 거치기'), findsOneWidget);

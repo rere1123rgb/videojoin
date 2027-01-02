@@ -6,7 +6,7 @@ enum QueuedStatus {
   running('만드는 중'),
   done('완료'),
   failed('실패'),
-  skipped('중지함');
+  skipped('중지됨');
 
   final String label;
   const QueuedStatus(this.label);

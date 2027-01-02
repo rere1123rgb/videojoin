@@ -49,12 +49,12 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('날짜별로 묶기'), findsNothing);
+    expect(find.textContaining('날짜별로 묶기'), findsNothing);
     expect(
-      t.getTopLeft(find.text('녹화별로 묶기')).dy,
+      t.getTopLeft(find.text('녹화별로 묶기 (고프로 방식)')).dy,
       lessThan(t.getTopLeft(find.text('이름 그대로')).dy),
     );
-    await t.tap(find.text('녹화별로 묶기'));
+    await t.tap(find.text('녹화별로 묶기 (고프로 방식)'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     expect(

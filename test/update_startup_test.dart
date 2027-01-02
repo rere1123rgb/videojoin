@@ -478,7 +478,7 @@ void main() {
         isTrue,
       );
       expect(srv.requests, 1);
-      expect(find.text('켤 때 업데이트 체크하지 않기'), findsOneWidget);
+      expect(find.text('켤 때 업데이트 확인하지 않기'), findsOneWidget);
       expect(s.updateIntroShown, isTrue);
       final prefs = await t.runAsync(SharedPreferences.getInstance);
       expect(prefs!.getBool('updateIntroShown'), isTrue);
@@ -522,7 +522,7 @@ void main() {
       expect(find.text('이 버전 건너뛰기'), findsOneWidget);
       expect(find.text('다음에'), findsOneWidget);
       expect(find.text('지금 업데이트'), findsOneWidget);
-      expect(find.text('켤 때 업데이트 체크하지 않기'), findsOneWidget);
+      expect(find.text('켤 때 업데이트 확인하지 않기'), findsOneWidget);
       expect(find.text('자동으로 업데이트하기'), findsOneWidget);
       expect(find.text('알림 띄우지 않기'), findsNothing);
 
@@ -565,7 +565,7 @@ void main() {
       expect(await pumpUntil(t, () => find.text('새 버전이 있습니다').evaluate().isNotEmpty), isTrue);
       expect(find.text('이 버전 건너뛰기'), findsNothing);
       expect(find.text('다음에'), findsOneWidget);
-      expect(find.text('켤 때 업데이트 체크하지 않기'), findsOneWidget);
+      expect(find.text('켤 때 업데이트 확인하지 않기'), findsOneWidget);
       expect(find.text('알림 띄우지 않기'), findsNothing);
     });
   });

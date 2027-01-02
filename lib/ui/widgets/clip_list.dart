@@ -251,8 +251,8 @@ Future<void> _sortByName(BuildContext context, AppState state) async {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '이 영상들의 파일 이름은 두 가지로 읽을 수 있습니다.\n'
-              '앞부분을 보고 고르세요.',
+              '파일 이름만으로는 어느 쪽이 찍은 순서인지 알 수 없습니다.\n'
+              '아래 파일 이름을 보고 맞는 쪽을 고르세요.',
               style: TextStyle(fontSize: d.px(16), color: AppColors.textSub),
             ),
             SizedBox(height: d.px(16)),
@@ -263,8 +263,15 @@ Future<void> _sortByName(BuildContext context, AppState state) async {
                 title: !group
                     ? '이름 그대로'
                     : preview.goPro
-                    ? '녹화별로 묶기'
-                    : '날짜별로 묶기',
+                    ? '녹화별로 묶기 (고프로 방식)'
+                    : '날짜별로 묶기 (뒤 숫자가 같은 것끼리)',
+                note: !group
+                    ? '파일 이름의 숫자가 작은 것부터 놓습니다.'
+                    : preview.goPro
+                    ? '고프로는 길게 찍으면 영상을 여러 파일로 나눠 저장합니다. '
+                          '나뉜 파일끼리 모아 이어지는 순서로 놓습니다.'
+                    : '앞 숫자는 그날 찍은 순번, 뒤 숫자는 날짜로 보고 '
+                          '같은 날 영상끼리 모읍니다.',
                 names: group ? preview.smart : preview.plain,
                 onTap: () => Navigator.pop(ctx, group),
               ),
@@ -288,11 +295,13 @@ Future<void> _sortByName(BuildContext context, AppState state) async {
 /// 정렬 후보 한 개. 앞쪽 파일명 몇 개를 보여줘서 눈으로 판단하게 한다.
 class _OrderChoice extends StatelessWidget {
   final String title;
+  final String note;
   final List<String> names;
   final VoidCallback onTap;
 
   const _OrderChoice({
     required this.title,
+    required this.note,
     required this.names,
     required this.onTap,
   });
@@ -324,6 +333,8 @@ class _OrderChoice extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              SizedBox(height: d.px(4)),
+              Text(keepWords(note), style: TextStyle(fontSize: d.px(16))),
               SizedBox(height: d.px(6)),
               Text(
                 names.length > 6 ? '$shown,  …' : shown,

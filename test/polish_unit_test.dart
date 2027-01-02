@@ -145,7 +145,7 @@ void main() {
       ]) {
         final plan = JobPlan.analyze(clips, polish: p);
         expect(plan.losslessPossible, isFalse);
-        expect(plan.losslessBlockedReason, contains('더 다듬기'));
+        expect(plan.losslessBlockedReason, contains('영상·소리 보정'));
       }
     });
 

@@ -65,7 +65,7 @@ class PolishSection extends StatelessWidget {
                             color: AppColors.textSub,
                           ),
                           Text(
-                            '더 다듬기',
+                            '영상·소리 보정',
                             style: TextStyle(
                               fontSize: d.px(19),
                               fontWeight: FontWeight.w700,

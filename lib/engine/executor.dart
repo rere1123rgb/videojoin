@@ -247,7 +247,7 @@ class Executor {
       }
       if (settings.smoothTransitions) {
         log.line(
-          '영상 사이 부드럽게 넘기기: 켬 '
+          '장면 전환 효과: 켬 '
           '(${settings.transitionStyle.label}, ${settings.transitionLength.label})',
         );
       }

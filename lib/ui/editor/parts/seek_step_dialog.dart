@@ -158,7 +158,7 @@ class _SeekStepDialogState extends State<_SeekStepDialog> {
               _pick(i, AppState.defaultSeekSteps[i]);
             }
           },
-          child: Text('처음 값으로', style: TextStyle(fontSize: d.px(17))),
+          child: Text('기본값으로', style: TextStyle(fontSize: d.px(17))),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context),

@@ -32,9 +32,9 @@ class SmoothTransitionCard extends StatelessWidget {
           children: [
             _CheckRow(
               on: on,
-              title: '영상 사이를 부드럽게 넘기기',
+              title: '장면 전환 효과',
               note:
-                  '영상이 바뀌는 곳마다 고른 효과로 넘어갑니다.'
+                  '영상이 바뀌는 곳마다 선택한 효과로 넘어갑니다.'
                   '${losslessPossibleWithout ? (on ? ' 끄면 그대로 이어붙이기를 다시 고를 수 있습니다.' : ' 켜면 다시 만들기로 바뀝니다.') : ''}',
               onTap: () => state.setSmoothTransitions(!on),
             ),

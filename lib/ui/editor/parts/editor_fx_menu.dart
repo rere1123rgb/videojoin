@@ -83,7 +83,7 @@ class _FxMenu extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: d.px(52),
+            width: d.px(80),
             child: Text(
               title,
               style: TextStyle(

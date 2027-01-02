@@ -81,7 +81,7 @@ class SettingsPanel extends StatelessWidget {
       plan.losslessPossible ||
       (state.smoothTransitions &&
           !state.fadeEnds &&
-          plan.losslessBlockedReason == '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.');
+          plan.losslessBlockedReason == '장면 전환 효과를 켜면 다시 만들어야 합니다.');
 
   /// 처음·끝 서서히를 끄면 그대로 이어붙이기가 가능한가.
   bool _losslessIfOffEnds(JobPlan plan) =>

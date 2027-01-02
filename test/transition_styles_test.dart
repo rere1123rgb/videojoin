@@ -493,7 +493,7 @@ void main() {
       await s.setTransitionStyle(TransitionStyle.wipe);
       expect(s.plan!.losslessPossible, isFalse);
       expect(s.plan!.losslessBlockedReason,
-          '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.');
+          '장면 전환 효과를 켜면 다시 만들어야 합니다.');
       s.setLossless(false);
       final b = s.buildSettings()!;
       expect(b.transitionStyle, TransitionStyle.wipe);

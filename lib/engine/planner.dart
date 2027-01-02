@@ -412,11 +412,11 @@ class JobPlan {
       // 어긋난다. 소리·밝기는 아예 바꿀 수 없다.
       blocked = '${edited.length}개 영상을 편집했기 때문에 다시 만들어야 합니다.';
     } else if (smoothTransitions) {
-      blocked = '영상 사이를 부드럽게 넘기려면 다시 만들어야 합니다.';
+      blocked = '장면 전환 효과를 켜면 다시 만들어야 합니다.';
     } else if (fadeEnds) {
       blocked = '처음과 끝을 서서히 하려면 다시 만들어야 합니다.';
     } else if (polish.any) {
-      blocked = '더 다듬기를 켜면 다시 만들어야 합니다.';
+      blocked = '영상·소리 보정을 켜면 다시 만들어야 합니다.';
     } else {
       final keys = valid.map((c) => c.spec.concatCompatKey).toSet();
       if (keys.length > 1) {

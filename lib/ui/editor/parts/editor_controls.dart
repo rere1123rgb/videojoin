@@ -220,11 +220,11 @@ class EditorCutRow extends StatelessWidget {
                 runSpacing: d.px(8),
                 children: [
                   Tooltip(
-                    message: '지금 자리를 선택할 구간의 시작으로 (I 키)',
+                    message: '현재 위치를 선택할 구간의 시작으로 (I 키)',
                     child: SmallButton(label: '여기를 구간 시작으로', onTap: c.markIn),
                   ),
                   Tooltip(
-                    message: '지금 자리를 선택할 구간의 끝으로 (O 키)',
+                    message: '현재 위치를 선택할 구간의 끝으로 (O 키)',
                     child: SmallButton(label: '여기를 구간 끝으로', onTap: c.markOut),
                   ),
                   if (onlyRemoved)

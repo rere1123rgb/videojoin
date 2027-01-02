@@ -1,5 +1,5 @@
 // 대기열의 [문제 보고] 는 원인을 모르는 실패에만 뜬다.
-// 직접 [중지] 한 작업은 "중지함" 으로 보이고 [문제 보고] 가 없다.
+// 직접 [중지] 한 작업은 "중지됨" 으로 보이고 [문제 보고] 가 없다.
 //
 //   flutter test test/queue_report_test.dart
 
@@ -75,9 +75,9 @@ void main() {
     s.dispose();
   });
 
-  testWidgets('직접 중지한 작업: "중지함", [문제 보고] 없음', (t) async {
+  testWidgets('직접 중지한 작업: "중지됨", [문제 보고] 없음', (t) async {
     final s = await withJob(t, QueuedStatus.skipped, reportable: true);
-    expect(find.text('중지함'), findsOneWidget);
+    expect(find.text('중지됨'), findsOneWidget);
     expect(find.text('건너뜀'), findsNothing);
     expect(find.text('문제 보고'), findsNothing);
     s.dispose();

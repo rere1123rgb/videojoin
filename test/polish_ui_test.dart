@@ -112,14 +112,14 @@ void main() {
       await tester.runAsync(() async => s = await ready());
       expect(s.useLossless, isTrue);
       await tester.pumpWidget(host(s, () => SettingsPanel(state: s)));
-      expect(find.text('더 다듬기를 켜면 다시 만들어야 합니다.'), findsNothing);
+      expect(find.text('영상·소리 보정을 켜면 다시 만들어야 합니다.'), findsNothing);
 
       await tester.tap(find.text('바람 소리 줄이기'));
       await tester.pump();
       expect(s.polish, const Polish(wind: true));
       expect(s.useLossless, isFalse);
-      expect(s.plan!.losslessBlockedReason, '더 다듬기를 켜면 다시 만들어야 합니다.');
-      expect(find.text('더 다듬기를 켜면 다시 만들어야 합니다.'), findsOneWidget);
+      expect(s.plan!.losslessBlockedReason, '영상·소리 보정을 켜면 다시 만들어야 합니다.');
+      expect(find.text('영상·소리 보정을 켜면 다시 만들어야 합니다.'), findsOneWidget);
 
       await tester.tap(find.text('바람 소리 줄이기'));
       await tester.pump();

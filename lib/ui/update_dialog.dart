@@ -214,7 +214,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   onChanged: busy ? null : (v) => s.setUpdateShowNotes(v),
                 ),
                 _Check(
-                  label: '켤 때 업데이트 체크하지 않기',
+                  label: '켤 때 업데이트 확인하지 않기',
                   note: '켤 때 인터넷에 접속하지 않습니다. 버전 옆 [업데이트] 버튼을 누를 때만 확인합니다',
                   value: s.updateNoCheck,
                   onChanged: busy ? null : (v) => s.setUpdateNoCheck(v),

@@ -148,7 +148,7 @@ String speedLabel(double s) {
 /// 회전을 사람이 읽는 말로.
 String rotationLabel(int r) => switch (r) {
   90 => '오른쪽으로 돌림',
-  180 => '거꾸로 돌림',
+  180 => '거꾸로(180°) 돌림',
   270 => '왼쪽으로 돌림',
   _ => '돌리지 않음',
 };
