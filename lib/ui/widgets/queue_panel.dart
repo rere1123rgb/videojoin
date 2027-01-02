@@ -73,7 +73,13 @@ class QueuePanel extends StatelessWidget {
                           ? '일시정지됨 · 대기 $waiting개'
                           : (running != null
                                 ? '만드는 중 · 대기 $waiting개'
-                                : (waiting > 0 ? '대기 $waiting개' : '모두 끝났습니다')),
+                                : waiting > 0
+                                ? '대기 $waiting개'
+                                : state.queue.any(
+                                    (j) => j.status == QueuedStatus.missing,
+                                  )
+                                ? '원본 영상을 찾을 수 없는 작업이 있습니다'
+                                : '모두 끝났습니다'),
                       style: TextStyle(
                         fontSize: d.px(17),
                         fontWeight: paused ? FontWeight.w700 : FontWeight.w400,
@@ -200,6 +206,11 @@ class _JobRow extends StatelessWidget {
         AppColors.warningLight,
         Icons.pause_circle_outline,
       ),
+      QueuedStatus.missing => (
+        AppColors.danger,
+        AppColors.dangerLight,
+        Icons.link_off,
+      ),
     };
 
     final waiting = job.status == QueuedStatus.waiting;
@@ -304,6 +315,32 @@ class _JobRow extends StatelessWidget {
                   },
                 ),
               ],
+            ),
+          ],
+          if (job.status == QueuedStatus.done && job.notice != null) ...[
+            SizedBox(height: d.px(8)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                keepWords(job.notice!),
+                style: TextStyle(fontSize: d.px(15), color: AppColors.warning),
+              ),
+            ),
+          ],
+          if (job.status == QueuedStatus.missing) ...[
+            SizedBox(height: d.px(8)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                keepWords(
+                  job.sourceGone
+                      ? '외장하드나 USB에 있으면 연결한 뒤 [다시 찾기]를 누르세요. '
+                            '그 영상을 빼고 만들려면 [수정]을 누르세요.'
+                      : '파일이 손상되었거나 다른 프로그램이 쓰고 있을 수 있습니다. '
+                            '그 영상을 빼고 만들려면 [수정]을 누르세요.',
+                ),
+                style: TextStyle(fontSize: d.px(15), color: AppColors.danger),
+              ),
             ),
           ],
           if (job.status == QueuedStatus.failed) ...[
@@ -498,7 +535,7 @@ class _JobRow extends StatelessWidget {
               SizedBox(height: d.px(2)),
               Text(
                 paused
-                    ? '[계속하기]를 누르면 멈춘 자리에서 이어집니다'
+                    ? '[계속하기]를 누르면 이어집니다'
                     : (job.fileCount > 0
                           ? '${job.stageLabel} · ${job.fileIndex}/${job.fileCount} ${job.currentFile}'
                           : job.stageLabel),
@@ -521,7 +558,7 @@ class _JobRow extends StatelessWidget {
         );
       default:
         return Text(
-          job.status.label,
+          job.statusLabel,
           style: TextStyle(
             fontSize: d.px(16),
             fontWeight: FontWeight.w600,
@@ -601,6 +638,31 @@ class _JobRow extends StatelessWidget {
             label: '폴더',
             icon: Icons.folder_open,
             onPressed: () => state.openFolderOf(job),
+          ),
+        ];
+      case QueuedStatus.missing:
+        return [
+          OutlineButton(
+            label: '다시 찾기',
+            icon: Icons.search,
+            onPressed: () async {
+              final gone = job.sourceGone;
+              final ok = await state.findJobAgain(job.id);
+              if (!ok && context.mounted) showStillMissing(context, gone: gone);
+            },
+          ),
+          SizedBox(width: d.px(8)),
+          OutlineButton(
+            label: '수정',
+            icon: Icons.edit_outlined,
+            onPressed: () => _edit(context),
+          ),
+          SizedBox(width: d.px(8)),
+          OutlineButton(
+            label: '빼기',
+            icon: Icons.close,
+            color: AppColors.danger,
+            onPressed: () => state.removeQueued(job.id),
           ),
         ];
       case QueuedStatus.failed:

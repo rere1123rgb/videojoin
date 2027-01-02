@@ -74,9 +74,11 @@ extension AppStateAutoTrim on AppState {
         }
       }
 
-      await Future.wait([
-        for (var i = 0; i < _parallel && i < targets.length; i++) worker(),
-      ]);
+      await EncodePriority.whileBusy(
+        () => Future.wait([
+          for (var i = 0; i < _parallel && i < targets.length; i++) worker(),
+        ]),
+      );
     } finally {
       removeListener(watch);
       // 아무것도 안 바뀌었으면 지난번 되돌리기는 그대로 둔다.

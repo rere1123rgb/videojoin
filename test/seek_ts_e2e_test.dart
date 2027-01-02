@@ -35,6 +35,9 @@ Future<VideoSpec> _make(String path, List<String> codec) async {
     "color=black:s=640x360:r=25:d=20,geq=lum='16+10*N/25':cb=128:cr=128,"
         'noise=c1s=100:c1f=t:c2s=100:c2f=t',
     '-f', 'lavfi', '-i', 'sine=f=440:r=48000:d=20',
+    // 색 규칙을 적어 둔다. 없으면 만들 때 색을 바꾸는데, 이 잡음은 화면에 담을 수
+    // 없는 색이라 밝기까지 달라진다.
+    '-vf', 'setparams=colorspace=bt709',
     '-pix_fmt', 'yuv420p', ...codec, path,
   ]);
   expect(File(path).existsSync(), isTrue, reason: '${r.stderr}');

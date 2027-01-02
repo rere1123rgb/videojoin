@@ -24,7 +24,9 @@ import 'package:videojoin/engine/models.dart';
 import 'package:videojoin/engine/naming.dart';
 import 'package:videojoin/engine/planner.dart';
 import 'package:videojoin/engine/ffmpeg_tools.dart';
+import 'package:videojoin/engine/executor.dart';
 import 'package:videojoin/engine/job_queue.dart';
+import 'package:videojoin/engine/list_store.dart';
 import 'package:videojoin/engine/transition_style.dart';
 import 'package:videojoin/state/app_state.dart';
 import 'package:videojoin/ui/editor/clip_editor_dialog.dart';
@@ -302,6 +304,9 @@ void main() {
           ..progress = st == QueuedStatus.done ? 1 : 0.42
           ..resultPath = st == QueuedStatus.done
               ? p.join(_sample, '${settings.outputName}.mp4')
+              : null
+          ..notice = st == QueuedStatus.done
+              ? Executor.brokenNotice({'20261224_153012_가족 모임.mp4': 83, 'b': 2})
               : null);
       }
     });
@@ -383,6 +388,81 @@ void main() {
       await t.ensureVisible(f);
       await t.tap(f);
     });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('지난번 알림', (tester) async {
+    await _matrix(tester, '지난알림', () async {
+      late AppState s;
+      await tester.runAsync(() async => s = await _base([]));
+      return s;
+    }, open: (t, s) async {
+      s.unseenNotices = [
+        '가족 모임 (2).mp4\n${Executor.brokenNotice({'20261224_153012_가족 모임.mp4': 83, 'b': 2})}',
+        '제주도 여행.mp4\n만든 영상에 소리가 들어 있지 않습니다. 재생해서 확인해 주세요.',
+      ];
+      // 상태가 바뀌면 업데이트를 확인하고, 그 뒤에 스스로 띄운다.
+      await s.setStillMinSec(s.stillMinSec);
+      await _settle(t);
+      await t.pump(const Duration(seconds: 2));
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  /// 지난번 목록 파일을 만들어 둔 상태. 첫 영상은 없는 드라이브에 있었다.
+  Future<AppState> lastTime(WidgetTester tester, {required bool load}) async {
+    late AppState s;
+    await tester.runAsync(() async {
+      final made = await _base(samples);
+      final c = made.clips.first;
+      made.setClipEdit(c.id, const ClipEdit(volume: VolumeLevel.mute));
+      final lost = [
+        ClipItem(
+          id: 'x',
+          spec: VideoSpec.failed(
+            r'X:\바디캠\2026년 12월\호숫가 산책 아침에 찍은 영상.mp4',
+            '파일을 찾을 수 없습니다.',
+          ),
+          edit: made.clips.first.edit,
+        ),
+        ...made.clips.skip(1),
+      ];
+      final f = p.join(Directory.systemTemp.createTempSync('vj_ly').path, 'l');
+      ListStore(f).save(lost, const {});
+      s = await _base([]);
+      s.enableListStore(f);
+      if (load) {
+        final settings = made.buildSettings()!;
+        final plan = made.plan!;
+        await s.answerList(true);
+        s.queue.add(QueuedJob(
+          id: 'q0',
+          clips: lost,
+          settings: settings,
+          plan: plan,
+          status: QueuedStatus.missing,
+          missingFrom: QueuedStatus.waiting,
+        ));
+      }
+      made.dispose();
+    });
+    return s;
+  }
+
+  testWidgets('지난번 목록 질문', (tester) async {
+    await _matrix(tester, '목록질문', () => lastTime(tester, load: false),
+        open: (t, s) async {
+      // 앞 환경에서 창을 닫으면 버린 것이 되므로 매번 다시 만들어 둔다.
+      final f = p.join(Directory.systemTemp.createTempSync('vj_ly').path, 'l');
+      ListStore(f).save([
+        for (final n in samples)
+          ClipItem(id: n, spec: VideoSpec.failed(n, '')),
+      ], const {});
+      s.enableListStore(f);
+      await s.setStillMinSec(s.stillMinSec);
+    });
+  }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
+
+  testWidgets('원본 없음', (tester) async {
+    await _matrix(tester, '원본없음', () => lastTime(tester, load: true));
   }, skip: skip, timeout: const Timeout(Duration(minutes: 20)));
 
   testWidgets('대기열 작업 수정 질문', (tester) async {

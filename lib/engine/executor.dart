@@ -2,9 +2,11 @@ import 'dart:math' as math;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import 'drive_info.dart';
 import 'encoder_support.dart';
 import 'ffmpeg_tools.dart';
 import 'fs_util.dart';
@@ -48,6 +50,9 @@ class JobProgress {
   final String? errorMessage;
   final String? outputPath;
 
+  /// 만들기는 했지만 알려 줄 것(온전하지 않은 원본 등).
+  final String? notice;
+
   /// 실패했을 때 [문제 보고] 를 띄울 만한가. 사용자가 고칠 수 있는 것
   /// (공간 부족·파일 없음·이름 겹침 등)은 false, 원인을 모르는 오류만 true.
   final bool reportable;
@@ -70,6 +75,7 @@ class JobProgress {
     this.message = '',
     this.errorMessage,
     this.outputPath,
+    this.notice,
     this.estimatedBytes,
     this.reportable = false,
   });
@@ -114,23 +120,148 @@ class Executor {
   final EncoderSupport encoders;
   final JobLog log;
 
-  Process? _current;
+  /// 지금 돌고 있는 ffmpeg 들. 다시 만들기에서는 둘일 수 있다([parallelFor]).
+  final Set<Process> _procs = {};
+
+  /// 그 가운데 그래픽카드로 압축하는 것들(pid).
+  final Set<int> _onGpu = {};
+
+  /// 진행이 없어 끈 것들(pid).
+  final Set<int> _stalled = {};
+  static const _kStalled = '[videojoin] stalled';
+
+  /// 그래픽카드로 만들 때 이만큼 진행이 없으면 멈춘 것으로 본다. 다시 만들면 되는데
+  /// 밤새 기다리게 하지 않으려는 것이라 넉넉히 잡는다.
+  static Duration gpuStallAfter = const Duration(minutes: 2);
   bool _cancelled = false;
+
+  /// 조각 하나가 실패해서 함께 만들던 것도 멈추는 중인가.
+  bool _aborting = false;
 
   bool _paused = false;
   DateTime? _pausedAt;
   Duration _pausedTotal = Duration.zero;
 
-  Executor({required this.tools, required this.encoders, required this.log});
+  /// 조각을 만드는 방식의 번호. 소리 형식·색·시각처럼 예전 조각과 붙이면 안 되는
+  /// 것을 바꿀 때마다 올린다. 만들다 만 작업을 새 버전에서 이어하면 예전 방식의
+  /// 조각은 버리고 다시 만든다([_dropOldSegments]).
+  static const _segmentRev = '_r2';
 
+  /// 조각 파일 이름 뒤에 붙여, 서로 붙일 수 없는 조각을 갈라놓는 표시.
+  ///
+  /// H.265 는 압축기나 그 설정이 다르면 머리 정보(SPS 등)가 달라진다. mp4 에는 첫
+  /// 조각 것만 남으므로 섞어 붙이면 나머지가 깨져 보인다. 만들다 만 작업을
+  /// 설정이 바뀐 새 버전에서 이어하거나, 그래픽카드가 실패해 CPU 로 넘어갈 때
+  /// 섞인다. H.264 는 섞여도 멀쩡해서 가르지 않는다.
+  static String segmentTag(
+    OutputSettings s,
+    EncoderSupport e, {
+    required bool useGpu,
+  }) {
+    if (s.lossless || s.codec != CodecChoice.hevc) return _segmentRev;
+    final enc = e.encoderFor(s.codec, preferGpu: useGpu);
+    final args = videoEncodeArgs(enc, s);
+    final i = args.indexOf('-preset');
+    return '${_segmentRev}_$enc${i < 0 ? '' : '_${args[i + 1]}'}';
+  }
+
+  /// 예전 방식으로 만들다 만 조각은 쓸 수 없다. 자리만 차지하므로 지운다.
+  static void _dropOldSegments(Directory dir) {
+    final piece = RegExp(r'^\d+(.*)\.ts(\.done)?$');
+    for (final f in dir.listSync().whereType<File>()) {
+      final m = piece.firstMatch(p.basename(f.path));
+      if (m == null || m.group(1)!.startsWith(_segmentRev)) continue;
+      try {
+        f.deleteSync();
+      } on Object {
+        // 못 지워도 이름이 달라 쓰이지 않는다.
+      }
+    }
+  }
+
+  /// 한꺼번에 만들 조각 수를 정해 준다(시험·측정용). 보통은 [parallelFor] 가 정한다.
+  final int? parallel;
+
+  Executor({
+    required this.tools,
+    required this.encoders,
+    required this.log,
+    this.parallel,
+  });
+
+  /// 지금 돌고 있는 ffmpeg 들.
+  Iterable<int> get processIds => _procs.map((p) => p.pid);
+
+  /// 만들기를 멈춘다. 돌던 ffmpeg 이 모두 끝나면 돌아온다.
   Future<void> cancel() async {
     _cancelled = true;
     // 얼어 있는 채로 두면 정리 과정이 진행되지 않는다. 녹인 뒤에 끝낸다.
     resume();
-    final proc = _current;
-    if (proc != null) {
+    await _stopAll();
+  }
+
+  Future<void> _stopAll() => Future.wait([
+    for (final proc in _procs.toList()) _stop(proc),
+  ]);
+
+  /// 그래픽카드로 압축하던 것을 갑자기 죽이면 드라이버 오류가 나기도 한다.
+  /// 먼저 스스로 끝내게 하고(q) 안 끝나면 죽인다.
+  Future<void> _stop(Process proc) async {
+    if (!_onGpu.contains(proc.pid)) {
       proc.kill(ProcessSignal.sigkill);
+      return;
     }
+    try {
+      proc.stdin.write('q');
+      await proc.stdin.flush();
+    } on Object {
+      // 막 끝난 것이면 쓸 수 없다.
+    }
+    await proc.exitCode.timeout(
+      const Duration(seconds: 2),
+      onTimeout: () {
+        proc.kill(ProcessSignal.sigkill);
+        return -1;
+      },
+    );
+  }
+
+  /// 조각을 한꺼번에 몇 개 만들지.
+  ///
+  /// 엔비디아로 압축할 때는 한 개로는 그래픽카드도 CPU 도 놀아서 둘이 빠르다
+  /// (셋부터는 더 빨라지지 않는다). CPU 로 압축하면 한 개가 이미
+  /// CPU 를 다 쓰므로 나눠도 빨라지지 않는다. 인텔·AMD 는 하나씩 한다.
+  ///
+  /// [freeMemory] 는 지금 남은 메모리(바이트). 모자라면 하나씩 한다. 하드디스크에
+  /// 있는 큰 영상도 하나씩 한다([slowDrive]).
+  static int parallelFor(
+    OutputSettings s,
+    EncoderSupport e,
+    List<ClipItem> clips, {
+    int? freeMemory,
+    bool Function(String path) slowDrive = slowToSeek,
+  }) {
+    if (s.lossless) return 1;
+    if (!e.encoderFor(s.codec, preferGpu: s.useGpu).endsWith('_nvenc')) {
+      return 1;
+    }
+    // 하나가 쓰는 메모리: FHD 0.5~0.8GB, 4K 1.3GB, 4K HDR 이나 4K 겹치기
+    // 전환 2.1GB.
+    final px = clips.fold(
+      s.width * s.height,
+      (m, c) => math.max(m, c.spec.rawWidth * c.spec.rawHeight),
+    );
+    final each = (px > 2560 * 1440 ? 2200 : 900) * 1024 * 1024;
+    if (freeMemory != null && freeMemory < each * 2) return 1;
+
+    // 하드디스크에서 비트레이트가 높은 둘을 번갈아 읽으면 머리를 옮기느라 느려진다.
+    var bits = 0.0, sec = 0.0;
+    for (final c in clips) {
+      if (c.spec.durationSec <= 0 || !slowDrive(c.spec.path)) continue;
+      bits += c.spec.fileSize * 8.0;
+      sec += c.spec.durationSec;
+    }
+    return sec > 0 && bits / sec >= 50e6 ? 1 : 2;
   }
 
   bool get isCancelled => _cancelled;
@@ -144,8 +275,7 @@ class Executor {
     if (_paused || _cancelled) return;
     _paused = true;
     _pausedAt = DateTime.now();
-    final proc = _current;
-    if (proc != null) {
+    for (final proc in _procs) {
       log.line('일시정지 (pid ${proc.pid})');
       ProcessFreezer.freeze(proc.pid);
     }
@@ -157,8 +287,7 @@ class Executor {
     final at = _pausedAt;
     if (at != null) _pausedTotal += DateTime.now().difference(at);
     _pausedAt = null;
-    final proc = _current;
-    if (proc != null) {
+    for (final proc in _procs) {
       log.line('다시 시작 (pid ${proc.pid})');
       ProcessFreezer.thaw(proc.pid);
     }
@@ -274,74 +403,123 @@ class Executor {
           : const <String, double>{};
       // 겹치기 전환이면 전환 조각이 끼므로 조각 길이를 합해 전체를 낸다.
       final totalDuration = units.fold<double>(0, (a, u) => a + u.duration);
-      final segments = <String>[];
       var doneDuration = 0.0;
       var doneBytes = 0;
       final started = DateTime.now();
 
       // GPU 인코딩이 런타임에 실패하면 CPU 로 내려간다.
       var useGpu = settings.useGpu;
+      final free = availableMemory();
+      var limit =
+          parallel ?? parallelFor(settings, encoders, valid, freeMemory: free);
+      log.line(
+        '조각을 $limit개씩 만듭니다 '
+        '(남은 메모리 ${free == null ? '모름' : formatBytes(free)})',
+      );
 
-      for (var u = 0; u < units.length; u++) {
-        if (_cancelled) throw JobCancelledException();
+      String segName(int u) =>
+          '${u.toString().padLeft(3, '0')}'
+          '${segmentTag(settings, encoders, useGpu: useGpu)}.ts';
 
+      // 이어하기: 완료 표시가 있는 조각은 건너뛴다.
+      // 표시 파일을 따로 두는 이유 — 중간에 죽은 .ts 는 파일이 존재해도
+      // 내용이 잘려 있다. 존재 여부만 보면 깨진 조각을 그대로 이어붙이게 된다.
+      final pending = <int>[];
+      var skippedDuration = 0.0;
+
+      // 온전하지 않은 원본(복사하다 끊긴 것 등)과 비어 버린 길이(초).
+      final broken = <String, double>{};
+      void noteBroken(String name, double sec) =>
+          broken[name] = (broken[name] ?? 0) + sec;
+
+      void findDone() {
+        pending.clear();
+        broken.clear();
+        doneDuration = 0;
+        doneBytes = 0;
+        for (var u = 0; u < units.length; u++) {
+          final seg = File(p.join(jobDir!.path, segName(u)));
+          final mark = File('${seg.path}.done');
+          if (mark.existsSync() && seg.existsSync()) {
+            doneDuration += units[u].duration;
+            doneBytes += seg.lengthSync();
+            // 지난번에 만들 때 모자랐던 길이가 함께 적혀 있다.
+            final lost = double.tryParse(
+              mark.readAsStringSync().replaceFirst('ok', '').trim(),
+            );
+            if (lost != null) noteBroken(units[u].clip.spec.fileName, lost);
+            log.line('[$u] 이미 완료됨, 건너뜀: ${units[u].clip.spec.fileName}');
+          } else {
+            pending.add(u);
+          }
+        }
+        skippedDuration = doneDuration;
+      }
+
+      _dropOldSegments(jobDir);
+      findDone();
+
+      // 만드는 중인 조각마다 어디까지 했는지(0~1)와 지금까지 쓴 바이트.
+      final active = <int, ({double inner, int bytes})>{};
+
+      void emit({double? speed}) {
+        if (active.isEmpty) return;
+        var processed = doneDuration;
+        var written = doneBytes;
+        active.forEach((u, a) {
+          processed += units[u].duration * a.inner;
+          written += a.bytes;
+        });
+        final ratio = totalDuration <= 0 ? 0.0 : processed / totalDuration;
+
+        // 지금까지 쓴 바이트를 처리한 재생시간으로 나눠 최종 용량을 역산한다.
+        // 최소 2초는 인코딩해 봐야 의미 있는 숫자가 나온다.
+        int? estimate;
+        if (processed > 2 && written > 0 && totalDuration > 0) {
+          estimate = (written / processed * totalDuration).round();
+        }
+
+        // 여럿을 함께 만들 때는 앞선 것을 보여 준다.
+        final front = units[active.keys.reduce(math.min)];
+        final name = front.clip.spec.fileName;
+        out.add(
+          JobProgress(
+            stage: settings.lossless
+                ? JobStage.remuxing
+                : JobStage.normalizing,
+            progress: (ratio * 0.88).clamp(0.0, 0.88),
+            fileIndex: front.clipIndex + 1,
+            fileCount: valid.length,
+            currentFile: name,
+            speed: speed,
+            // 멈춰 있던 시간만큼 시작 시각을 미뤄서 계산에서 뺀다.
+            // 지난번에 만들어 둔 조각은 이번 속도가 아니므로 뺀다.
+            remaining: _estimateRemaining(
+              started.add(pausedElapsed),
+              processed - skippedDuration,
+              totalDuration - skippedDuration,
+            ),
+            message: '${front.clipIndex + 1} / ${valid.length}  $name',
+            estimatedBytes: estimate,
+          ),
+        );
+      }
+
+      /// 조각 하나를 만든다. 다른 조각과 함께 만들다([alone] 이 아님) 그래픽카드가
+      /// 거절하면 false. 혼자서 다시 해 본다.
+      Future<bool> makeUnit(int u, {required bool alone}) async {
+        final dir = jobDir!;
         final unit = units[u];
         final clip = unit.clip;
-        final i = unit.clipIndex;
         final unitDur = unit.duration;
-        final segName = '${u.toString().padLeft(3, '0')}.ts';
-        final segPath = p.join(jobDir.path, segName);
-        final markPath = '$segPath.done';
+        var segPath = p.join(dir.path, segName(u));
 
-        segments.add(segName);
-
-        // 이어하기: 완료 표시가 있는 조각은 건너뛴다.
-        // 표시 파일을 따로 두는 이유 — 중간에 죽은 .ts 는 파일이 존재해도
-        // 내용이 잘려 있다. 존재 여부만 보면 깨진 조각을 그대로 이어붙이게 된다.
-        if (File(markPath).existsSync() && File(segPath).existsSync()) {
-          doneDuration += unitDur;
-          doneBytes += File(segPath).lengthSync();
-          log.line('[$u] 이미 완료됨, 건너뜀: ${clip.spec.fileName}');
-          continue;
+        void report(double inner, {double? speed, int bytes = 0}) {
+          active[u] = (inner: inner, bytes: bytes);
+          emit(speed: speed);
         }
 
-        final stage = settings.lossless
-            ? JobStage.remuxing
-            : JobStage.normalizing;
-
-        void emit(double innerProgress, double? speed, int currentBytes) {
-          final processed = doneDuration + unitDur * innerProgress;
-          final ratio = totalDuration <= 0 ? 0.0 : processed / totalDuration;
-
-          // 지금까지 쓴 바이트를 처리한 재생시간으로 나눠 최종 용량을 역산한다.
-          // 최소 2초는 인코딩해 봐야 의미 있는 숫자가 나온다.
-          int? estimate;
-          final writtenSoFar = doneBytes + currentBytes;
-          if (processed > 2 && writtenSoFar > 0 && totalDuration > 0) {
-            estimate = (writtenSoFar / processed * totalDuration).round();
-          }
-
-          out.add(
-            JobProgress(
-              stage: stage,
-              progress: (ratio * 0.88).clamp(0.0, 0.88),
-              fileIndex: i + 1,
-              fileCount: valid.length,
-              currentFile: clip.spec.fileName,
-              speed: speed,
-              // 멈춰 있던 시간만큼 시작 시각을 미뤄서 계산에서 뺀다.
-              remaining: _estimateRemaining(
-                started.add(pausedElapsed),
-                processed,
-                totalDuration,
-              ),
-              message: '${i + 1} / ${valid.length}  ${clip.spec.fileName}',
-              estimatedBytes: estimate,
-            ),
-          );
-        }
-
-        emit(0, null, 0);
+        report(0);
 
         // 더 다듬기 · 흔들림 줄이기: 먼저 이 조각의 흔들림을 재 둔다(전환 조각은 두 입력 모두).
         // 진행률에서는 조각 하나의 앞 35% 로 친다.
@@ -372,9 +550,9 @@ class Executor {
               inp.r,
               inp.fx,
               settings,
-              jobDir,
+              dir,
               inp.name,
-              (v) => emit(detectShare * (k + v) / inputs.length, null, 0),
+              (v) => report(detectShare * (k + v) / inputs.length),
             );
             if (_cancelled) throw JobCancelledException();
             // 재기에 실패하면 그 조각만 흔들림 줄이기 없이 만든다(작업 전체를 멈추지 않는다).
@@ -385,18 +563,21 @@ class Executor {
         final encShare = stab ? 1 - detectShare : 1.0;
         final encBase = stab ? detectShare : 0.0;
 
+        double? lost;
+        // 그래픽카드로 만들다 실패했으면 그 사이 꺼졌을 수 있다.
         var attemptGpu = useGpu;
         while (true) {
+          final encoder = encoders.encoderFor(
+            settings.codec,
+            preferGpu: attemptGpu,
+          );
           final args = settings.lossless
               ? _remuxArgs(clip, segPath)
               : normalizeArgs(
                   unit,
                   settings,
                   segPath,
-                  encoder: encoders.encoderFor(
-                    settings.codec,
-                    preferGpu: attemptGpu,
-                  ),
+                  encoder: encoder,
                   stabA: stabA,
                   stabB: stabB,
                   gainDb: gainDb,
@@ -404,35 +585,81 @@ class Executor {
 
           final result = await _runFFmpeg(
             args,
-            workingDirectory: jobDir.path,
+            workingDirectory: dir.path,
             onProgress: (us, speed, totalSize) {
               final sec = us / 1000000.0;
               final inner = unitDur <= 0 ? 0.0 : (sec / unitDur);
-              emit(
+              report(
                 encBase + encShare * inner.clamp(0.0, 1.0),
-                speed,
-                totalSize,
+                speed: speed,
+                bytes: totalSize,
               );
             },
+            onGpu: !settings.lossless && encoders.isGpuEncoder(encoder),
           );
 
-          if (_cancelled) throw JobCancelledException();
+          if (_cancelled || _aborting) throw JobCancelledException();
 
-          if (result.ok) break;
-
-          // GPU 인코딩 실패 → CPU 로 한 번 더 시도.
-          // 드라이버 문제나 동시 세션 제한으로 실패하는 경우가 있다.
-          if (attemptGpu && _looksLikeGpuFailure(result.stderr)) {
-            log.line('[$u] GPU 인코딩 실패 → CPU 로 전환하여 재시도');
+          // 원본이 사라졌으면 그것부터 알린다. ffmpeg 은 한글 이름 파일이 없을 때
+          // 'No such file' 이 아니라 'Illegal byte sequence' 라고 한다. 읽는 도중에
+          // USB 가 빠지면 거기까지만 만들고 성공했다고 하므로, 성공이어도 본다.
+          for (final c in [clip, ?unit.join?.clipB]) {
+            if (File(c.spec.path).existsSync()) continue;
+            log.line('[$u] 원본 없음: ${c.spec.path}');
             log.ffmpegOutput(result.stderr);
+            throw JobFailure(_kSourceGone, detail: c.spec.fileName);
+          }
+
+          if (result.ok) {
+            lost = missingTail(
+              result.stderr,
+              unitDur,
+              settings.lossless ? null : settings.frameRate.toDouble(),
+            );
+            if (lost != null) {
+              log.line('[$u] 온전하지 않은 파일: ${clip.spec.fileName} (${lost.round()}초 모자람)');
+              noteBroken(clip.spec.fileName, lost);
+            }
+            break;
+          }
+
+          // GPU 인코딩 실패. 드라이버 문제나 동시 세션·그래픽 메모리 제한으로
+          // 실패하는 경우가 있다. 함께 만들던 중이면 하나씩으로 줄여 다시 하고,
+          // 혼자서도 안 되면 CPU 로 한 번 더 시도한다.
+          if (attemptGpu && _looksLikeGpuFailure(result.stderr)) {
+            log.ffmpegOutput(result.stderr);
+            if (!alone) {
+              log.line('[$u] GPU 인코딩 실패 → 하나씩 다시');
+              limit = 1;
+              return false;
+            }
+            log.line('[$u] GPU 인코딩 실패 → CPU 로 전환하여 재시도');
             attemptGpu = false;
+            final before = segName(u);
             useGpu = false;
+            if (segName(u) != before) {
+              // 그래픽카드로 만든 조각과 붙일 수 없는 형식이다. 처음부터 CPU 로 만든다.
+              log.line('그래픽카드로 만든 조각은 쓰지 않습니다');
+              findDone();
+              if (!pending.remove(u)) {
+                // 지난번에 CPU 로 만들어 둔 것이 있다(findDone 이 이미 셌다).
+                active.remove(u);
+                return true;
+              }
+              segPath = p.join(dir.path, segName(u));
+            }
             continue;
           }
 
           log.line('[$u] 실패: ${clip.spec.fileName}');
-          log.command(tools.ffmpegPath, args, cwd: jobDir.path);
+          log.command(tools.ffmpegPath, args, cwd: dir.path);
           log.ffmpegOutput(result.stderr);
+          if (settings.lossless && !_diskProblem(result.stderr)) {
+            throw JobFailure(
+              "이 영상들은 그대로 이어붙일 수 없습니다. [수정]을 누르고 '다시 만들기'를 골라 주세요.",
+              detail: clip.spec.fileName,
+            );
+          }
           throw JobFailure(
             _friendlyError(result.stderr, clip.spec.fileName),
             detail: clip.spec.fileName,
@@ -440,23 +667,77 @@ class Executor {
           );
         }
 
-        File(markPath).writeAsStringSync('ok', encoding: utf8, flush: true);
+        File('$segPath.done').writeAsStringSync(
+          lost == null ? 'ok' : 'ok ${lost.toStringAsFixed(1)}',
+          encoding: utf8,
+          flush: true,
+        );
+        final seg = File(segPath);
+        final bytes = seg.existsSync() ? seg.lengthSync() : 0;
+        report(1, bytes: bytes);
+        active.remove(u);
         doneDuration += unitDur;
-        doneBytes += File(segPath).existsSync()
-            ? File(segPath).lengthSync()
-            : 0;
-        emit(1, null, 0);
+        doneBytes += bytes;
+        return true;
       }
 
+      Object? failure;
+      StackTrace? failedAt;
+      final running = <int, Future<void>>{};
+
+      Future<void> start(int u, {required bool alone}) async {
+        try {
+          if (!await makeUnit(u, alone: alone)) pending.insert(0, u);
+        } catch (e, st) {
+          // 먼저 난 오류가 진짜 원인이다. 함께 만들던 것은 멈추고 그것만 알린다.
+          if (failure == null) {
+            failure = e;
+            failedAt = st;
+            _aborting = true;
+            resume();
+            unawaited(_stopAll());
+          }
+        } finally {
+          active.remove(u);
+          unawaited(running.remove(u));
+        }
+      }
+
+      while (true) {
+        while (failure == null &&
+            !_cancelled &&
+            pending.isNotEmpty &&
+            running.length < limit) {
+          final u = pending.removeAt(0);
+          // 하나씩으로 줄었으면(limit 1) 끝날 때까지 다른 조각이 끼어들지 않는다.
+          running[u] = start(u, alone: limit == 1);
+        }
+        if (running.isEmpty) break;
+        await Future.any(running.values.toList());
+      }
       if (_cancelled) throw JobCancelledException();
+      if (failure != null) Error.throwWithStackTrace(failure!, failedAt!);
 
       // --- 2단계: 이어붙이기 ---
       // concat 목록에는 상대 경로만 쓴다. 목록 파일이 있는 폴더 기준으로
       // 해석되기 때문에, 한글이 섞인 절대 경로가 목록 안에 들어가지 않는다.
       final listFile = File(p.join(jobDir.path, 'list.txt'));
       final sb = StringBuffer();
-      for (final s in segments) {
-        sb.writeln("file '$s'");
+      for (var u = 0; u < units.length; u++) {
+        sb.writeln("file '${segName(u)}'");
+        // 조각 앞부분을 더 멀리까지 본다. 화질이 아주 높으면 첫 장면들만으로 기본
+        // 5MB 를 넘어, 소리 정보를 얻지 못하고 오류도 없이 영상만 붙인다.
+        sb.writeln('option probesize ${SeekPlan.kProbeSize}');
+        // 조각 길이를 잴 때 끝부분도 넉넉히(3초쯤) 읽는다. 기본은 250KB 라 화질이
+        // 높으면 마지막 장면과 소리를 놓쳐 길이를 짧게 보고, 이음매에서 다음
+        // 영상과 겹친다.
+        // ffmpeg 은 이 값을 64로 나눠 쓴다.
+        final seg = File(p.join(jobDir.path, segName(u)));
+        final perSec = seg.existsSync()
+            ? seg.lengthSync() / math.max(units[u].duration, 0.1)
+            : 0.0;
+        final tail = (perSec * 3).clamp(1 << 20, 300 << 20).round();
+        sb.writeln('option duration_probesize ${tail * 64}');
       }
       // BOM 없는 UTF-8. 내용은 전부 ASCII 라 애초에 깨질 여지가 없다.
       listFile.writeAsStringSync(sb.toString(), encoding: utf8, flush: true);
@@ -480,6 +761,8 @@ class Executor {
         settings,
         tempOut,
         shotAt: earliestShot(valid),
+        hasAudio: !settings.lossless || valid.first.spec.hasAudio,
+        rotation: settings.lossless ? valid.first.spec.containerRotation : 0,
       );
       final joinResult = await _runFFmpeg(
         joinArgs,
@@ -527,6 +810,20 @@ class Executor {
       if (!tempFile.existsSync() || tempFile.lengthSync() < 1024) {
         throw JobFailure('결과 파일이 만들어지지 않았습니다.', known: false);
       }
+      if (settings.lossless &&
+          ext == '.mp4' &&
+          valid.first.spec.videoCodec == 'hevc' &&
+          await _sameHeaders(jobDir, [
+            for (var u = 0; u < units.length; u++) segName(u),
+          ])) {
+        log.line('hvc1 표시: ${await markHvc1(tempOut) ? '고침' : '그대로 둠'}');
+      }
+      final wrong = await _inspect(
+        tempOut,
+        seconds: totalDuration,
+        lossless: settings.lossless,
+        wantAudio: !settings.lossless || valid.first.spec.hasAudio,
+      );
       if (_cancelled) throw JobCancelledException();
       _moveIntoPlace(tempFile, outPath);
       final outFile = File(outPath);
@@ -540,6 +837,7 @@ class Executor {
           fileCount: valid.length,
           message: '완료되었습니다',
           outputPath: outPath,
+          notice: brokenNotice(broken) ?? wrong,
         ),
       );
 
@@ -580,7 +878,6 @@ class Executor {
       );
     } finally {
       await log.close();
-      _current = null;
     }
   }
 
@@ -598,16 +895,68 @@ class Executor {
       '-y',
       '-progress',
       'pipe:1',
+      // avi 에 담긴 H.264 는 장면 시각이 비어 있어, 채우지 않으면 실패한다.
+      '-fflags',
+      '+genpts',
+      ...SeekPlan.probeArgs(clip.spec.path),
       '-i',
       clip.spec.path,
+      // 대문자 V: 표지 그림은 세지 않는다(Prober 도 그렇게 고른다).
       '-map',
-      '0:v:0',
-      if (clip.spec.hasAudio) ...['-map', '0:a:0'],
-      '-c',
+      '0:V:0',
+      '-c:v',
       'copy',
-      '-f',
-      'mpegts',
+      if (clip.spec.hasAudio) ...['-map', '0:a:0', ...remuxAudioArgs(clip.spec)],
+      ...segmentFormat,
       outPath,
+    ];
+  }
+
+  /// 조각 파일의 형식(MPEG-TS).
+  ///
+  /// 소리를 한 토막씩 담는다. 기본은 여러 토막을 묶어 시각을 하나만 적어서, 이어붙일
+  /// 때 마지막 묶음의 길이를 놓치고 다음 영상의 소리와 겹친다. 소리를 낮은
+  /// 표본율로 담는 영상에서 심하다. 조용한 부분은 토막이 아주 작아서
+  /// `pes_payload_size` 를 0 으로 해도 묶이므로(170바이트까지), 묶느라 기다리는
+  /// 시간(`muxdelay` 의 절반)도 한 토막보다 짧게 한다.
+  static const segmentFormat = [
+    '-pes_payload_size', '0', //
+    '-muxdelay', '0.04', '-muxpreload', '0', //
+    '-f', 'mpegts',
+  ];
+
+  /// 그대로 이어붙일 때 소리를 다루는 인자.
+  ///
+  /// 아래 형식만 그대로 복사하고 나머지는 AAC 로 바꿔 담는다(화면은 그대로다).
+  /// PCM·FLAC·ALAC·Vorbis·AMR 은 중간 단계(MPEG-TS)에 담기지 않아 오류도 없이
+  /// 소리가 사라지고, MP2 는 mp4 에 담으면 윈도우에서 소리가 나지 않는다. 캠코더의
+  /// AC-3 도 새로 설치한 윈도우 11(24H2부터)이나 많은 폰에서 소리가 나지 않는다.
+  /// Opus 는 이음매마다 조금씩 겹친다. 표본율이 낮으면(바디캠·블랙박스의 8~22kHz)
+  /// 소리 토막 하나가 길어서 이음매마다 화면이 0.1~0.2초 멈칫한다.
+  static List<String> remuxAudioArgs(VideoSpec s) {
+    const copy = {'aac', 'mp3'};
+    final rate = s.audioSampleRate ?? 0;
+    if (copy.contains(s.audioCodec) && (rate == 0 || rate >= 32000)) {
+      return const ['-c:a', 'copy'];
+    }
+    final ch = s.audioChannels ?? 2;
+    return [
+      '-c:a',
+      'aac',
+      // 기본 방식(nmr)은 3~4배 느려서 1시간에 1분 넘게 걸린다. 이 비트레이트에서는
+      // 귀로 구별되지 않는다.
+      '-aac_coder',
+      'fast',
+      '-b:a',
+      switch (ch) {
+        1 => '160k',
+        2 => '320k',
+        _ => '448k',
+      },
+      '-ar',
+      '48000',
+      // 모노·스테레오·5.1·7.1 말고는 재생기가 모르는 배치일 수 있다.
+      if (!const {1, 2, 6, 8}.contains(ch)) ...['-ac', '2'],
     ];
   }
 
@@ -668,6 +1017,7 @@ class Executor {
       '-progress',
       'pipe:1',
       if (unit.trimmed) ...sk.inputArgs,
+      ...SeekPlan.probeArgs(clip.spec.path),
       '-i',
       clip.spec.path,
     ];
@@ -683,7 +1033,7 @@ class Executor {
       ]);
     }
 
-    args.addAll(['-map', '0:v:0']);
+    args.addAll(['-map', '0:V:0']);
     args.addAll(clip.spec.hasAudio ? ['-map', '0:a:0'] : ['-map', '1:a:0']);
     if (!clip.spec.hasAudio) args.add('-shortest');
     // 조각마다 화면과 소리를 같은 길이로 끊는다. 안 그러면 이어붙일 때
@@ -728,7 +1078,7 @@ class Executor {
     args.addAll(['-r', s.frameRate.toFFmpegArg()]);
     args.addAll(['-video_track_timescale', '90000']);
 
-    args.addAll(['-f', 'mpegts', outPath]);
+    args.addAll([...segmentFormat, outPath]);
     return args;
   }
 
@@ -884,8 +1234,9 @@ class Executor {
         return [
           '-c:v',
           encoder,
+          // p5 보다 1.5배 빠르고 화질 차이는 눈에 띄지 않는다.
           '-preset',
-          'p5',
+          'p4',
           '-rc',
           'vbr',
           '-b:v',
@@ -976,10 +1327,95 @@ class Executor {
         '${two(u.hour)}:${two(u.minute)}:${two(u.second)}.000000Z';
   }
 
+  /// 그대로 이어붙일 H.265 조각들의 머리 정보(VPS·SPS·PPS)가 모두 같은가.
+  ///
+  /// 다르면 파일 앞에 적힌 첫 영상의 정보만으로는 나머지를 풀 수 없다.
+  Future<bool> _sameHeaders(Directory dir, List<String> names) async {
+    final seen = <String>{};
+    Future<void> look(String name) async {
+      final r = await runCaptured(tools.ffprobePath, [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=extradata_hash',
+        '-show_data_hash',
+        'md5',
+        '-of',
+        'default=nw=1:nk=1',
+        p.join(dir.path, name),
+      ], timeout: const Duration(seconds: 60));
+      final lines = LineSplitter.split(r.stdout).where((l) => l.isNotEmpty);
+      // 읽지 못하면 다른 것으로 친다.
+      seen.add(lines.firstOrNull ?? name);
+    }
+
+    for (var i = 0; i < names.length && seen.length < 2; i += 6) {
+      await Future.wait(names.skip(i).take(6).map(look));
+    }
+    return seen.length == 1;
+  }
+
+  /// H.265 로 그대로 이은 mp4 의 형식 표시를 hev1 에서 hvc1 로 고쳐 적는다(4바이트).
+  ///
+  /// 애플 기기는 hvc1 만 재생한다. ffmpeg 에 맡기면(`-tag:v hvc1`) 영상 중간중간에
+  /// 든 머리 정보를 지우는데, 찍는 도중 그 정보를 바꾸는 폰이 있어 화면이 깨진다.
+  /// 표시만 고치면 그런 폰이 처음 저장한 파일과 같은 모양이 된다.
+  /// 고쳤으면 true. 예상한 자리에 없으면 건드리지 않는다.
+  static Future<bool> markHvc1(String path) async {
+    final f = await File(path).open(mode: FileMode.append);
+    try {
+      final end = await f.length();
+
+      /// [from]~[to] 에 늘어선 상자들의 (이름, 내용 시작, 끝).
+      Future<List<(String, int, int)>> boxes(int from, int to) async {
+        final out = <(String, int, int)>[];
+        var at = from;
+        while (at + 8 <= to) {
+          await f.setPosition(at);
+          final h = ByteData.sublistView(await f.read(16));
+          if (h.lengthInBytes < 8) break;
+          var size = h.getUint32(0);
+          var head = 8;
+          if (size == 1 && h.lengthInBytes == 16) {
+            size = h.getUint64(8);
+            head = 16;
+          }
+          if (size == 0) size = to - at;
+          if (size < head || at + size > to) break;
+          final name = String.fromCharCodes(h.buffer.asUint8List(4, 4));
+          out.add((name, at + head, at + size));
+          at += size;
+        }
+        return out;
+      }
+
+      var level = await boxes(0, end);
+      for (final name in const ['moov', 'trak', 'mdia', 'minf', 'stbl', 'stsd']) {
+        final next = <(String, int, int)>[];
+        for (final b in level.where((b) => b.$1 == name)) {
+          // stsd 는 앞 8바이트(버전·개수) 뒤에 형식들이 온다.
+          next.addAll(await boxes(b.$2 + (name == 'stsd' ? 8 : 0), b.$3));
+        }
+        level = next;
+      }
+      final video = level.where((b) => b.$1 == 'hev1').toList();
+      if (video.length != 1) return false;
+      await f.setPosition(video.single.$2 - 4);
+      await f.writeFrom(ascii.encode('hvc1'));
+      return true;
+    } finally {
+      await f.close();
+    }
+  }
+
   List<String> buildJoinArgs(
     OutputSettings s,
     String outPath, {
     DateTime? shotAt,
+    bool hasAudio = true,
+    int rotation = 0,
   }) {
     return [
       '-hide_banner',
@@ -988,10 +1424,21 @@ class Executor {
       '-progress', 'pipe:1',
       '-f', 'concat',
       '-safe', '0',
+      // 세로로 찍은 폰 영상은 눕혀 저장하고 '돌려서 보여 달라'는 표시를 붙여 둔다.
+      // 중간 단계(MPEG-TS)를 거치면 그 표시가 없어져 옆으로 누우므로 다시 붙인다.
+      // 이 옵션은 시계 반대 방향이다.
+      if (rotation != 0) ...[
+        '-display_rotation:v:0',
+        '${(360 - rotation) % 360}',
+      ],
       '-i', 'list.txt',
+      // 트랙을 콕 집어 둔다. 맡겨 두면 소리를 알아보지 못했을 때 조용히 빼 버린다.
+      '-map', '0:v:0',
+      if (hasAudio) ...['-map', '0:a:0'],
       '-c', 'copy',
       // H.265 는 태그를 hvc1 로 박아야 Windows 기본 재생기와
       // 애플 기기에서 정상 재생된다. 기본값(hev1)이면 안 열리는 경우가 있다.
+      // 그대로 이어붙일 때는 [_markHvc1] 이 따로 한다.
       if (s.codec == CodecChoice.hevc && !s.lossless) ...['-tag:v', 'hvc1'],
       // 파일 앞쪽에 인덱스를 배치한다. 큰 파일에서는 이 재배치 자체가
       // 파일을 한 번 다시 쓰는 작업이라 시간이 걸린다.
@@ -1028,6 +1475,12 @@ class Executor {
   }) {
     final f = fx ?? clip.edit.fxAt(0, clip.userRotation);
     final parts = <String>[];
+
+    // 비월주사 영상(캠코더의 1080i)을 그대로 줄이거나 다시 만들면 움직이는 곳에
+    // 빗살무늬가 박힌다. 크기·방향을 바꾸기 전에 한 장면으로 합친다.
+    if (clip.spec.interlaced) {
+      parts.add('bwdif=mode=send_frame:deint=interlaced');
+    }
 
     // 0) 픽셀 종횡비 정규화.
     // 옛날 DV/DVD 영상은 픽셀이 정사각형이 아니다(아나모픽). 예를 들어
@@ -1088,11 +1541,12 @@ class Executor {
     // 3) 목표 크기에 맞춤
     final w = s.width;
     final h = s.height;
+    final color = _toBt709(clip.spec);
     if (s.fitMode == FitMode.crop) {
-      parts.add('scale=$w:$h:force_original_aspect_ratio=increase');
+      parts.add('scale=$w:$h:force_original_aspect_ratio=increase$color');
       parts.add('crop=$w:$h');
     } else {
-      parts.add('scale=$w:$h:force_original_aspect_ratio=decrease');
+      parts.add('scale=$w:$h:force_original_aspect_ratio=decrease$color');
       parts.add('pad=$w:$h:(ow-iw)/2:(oh-ih)/2:color=black');
     }
 
@@ -1113,6 +1567,11 @@ class Executor {
     parts.add('fps=${s.frameRate.toFFmpegArg()}');
 
     parts.add('format=yuv420p');
+    // 어느 규칙으로 담은 색인지 적어 둔다([_toBt709]).
+    parts.add(
+      'setparams=range=tv:colorspace=bt709'
+      ':color_primaries=bt709:color_trc=bt709',
+    );
 
     // 6) 밝기. 톤매핑 뒤, 8비트로 내린 다음에 건다.
     final b = f.brightness;
@@ -1136,23 +1595,49 @@ class Executor {
     return parts.join(',');
   }
 
+  /// 색을 담는 규칙을 하나(bt709, 제한 범위)로 맞추는 scale 옵션.
+  ///
+  /// 옛 SD 영상은 bt601, 일부 폰은 전체 범위로 담는다. 결과물에는 규칙이 하나만
+  /// 적히므로, 섞어 만들면 첫 영상과 규칙이 다른 영상의 색이 틀어진다.
+  /// 규칙이 적혀 있지 않으면 재생기들처럼 크기로 짐작한다.
+  static String _toBt709(VideoSpec v) {
+    final cs = v.colorSpace ?? '';
+    // HDR 은 톤매핑이 이미 bt709 로 바꿔 놓았다.
+    final known =
+        v.isHdr || cs.isNotEmpty && cs != 'unknown' && cs != 'reserved';
+    final hd = v.rawWidth >= 1280 || v.rawHeight >= 720;
+    return '${known ? '' : ':in_color_matrix=${hd ? 'bt709' : 'bt601'}'}'
+        ':out_color_matrix=bt709:out_range=tv';
+  }
+
   // --- 프로세스 실행 ------------------------------------------------------
 
+  /// [onGpu] 면 그래픽카드로 압축하는 것이다. [gpuStallAfter] 동안 진행이 전혀
+  /// 없으면 멈춘 것으로 보고 끈다([_kStalled]). 중지할 때는 [_stop] 을 보라.
   Future<RunResult> _runFFmpeg(
     List<String> args, {
     required String workingDirectory,
     void Function(int outTimeUs, double? speed, int totalSize)? onProgress,
+    bool onGpu = false,
   }) async {
     final proc = await Process.start(
       tools.ffmpegPath,
-      args,
+      // 표준 입력으로 'q' 를 받아 스스로 끝나게 하려면 이 옵션이 없어야 한다.
+      onGpu ? [...args.where((a) => a != '-nostdin')] : args,
       workingDirectory: workingDirectory,
       runInShell: false,
     );
-    _current = proc;
+    _procs.add(proc);
+    if (onGpu) _onGpu.add(proc.pid);
+    // 이미 끝난 것에 쓰면 나는 오류. 받아 두지 않으면 프로그램 오류로 번진다.
+    unawaited(proc.stdin.done.catchError((_) {}));
 
     // 이 프로그램이 어떤 식으로 끝나든 ffmpeg 이 주인 없이 남지 않게 묶는다.
     ProcessGuard.attach(proc.pid);
+    EncodePriority.add(proc.pid);
+
+    // 띄우는 사이에 중지를 눌렀으면 이 프로세스는 [cancel] 이 보지 못했다.
+    if (_cancelled || _aborting) unawaited(_stop(proc));
 
     // 파일과 파일 사이의 짧은 틈에 일시정지를 눌렀을 수 있다.
     // 그때 새로 뜬 프로세스는 얼지 않은 채로 달리기 시작하므로 여기서 잡는다.
@@ -1165,6 +1650,32 @@ class Executor {
     var pendingUs = 0;
     var pendingSize = 0;
     double? pendingSpeed;
+
+    // ffmpeg 은 멈춰 있어도 같은 숫자를 계속 내보내므로 숫자가 바뀌는지를 본다.
+    // 시각이 아니라 틱을 세어야 PC 가 절전에서 깨어났을 때 오래 멈췄던 것으로
+    // 잘못 보지 않는다.
+    var seenUs = -1, seenSize = -1;
+    var quiet = Duration.zero;
+    const tick = Duration(seconds: 5);
+    final watch = !onGpu
+        ? null
+        : Timer.periodic(tick, (_) {
+            // 편집 창에 CPU 를 양보하는 동안은 아주 느릴 수 있으므로 세지 않는다.
+            if (_paused ||
+                EncodePriority.lowered ||
+                pendingUs != seenUs ||
+                pendingSize != seenSize) {
+              seenUs = pendingUs;
+              seenSize = pendingSize;
+              quiet = Duration.zero;
+              return;
+            }
+            quiet += tick;
+            if (quiet < gpuStallAfter) return;
+            log.line('진행이 ${quiet.inSeconds}초 동안 없어 끕니다 (pid ${proc.pid})');
+            _stalled.add(proc.pid);
+            proc.kill(ProcessSignal.sigkill);
+          });
 
     final stdoutDone = proc.stdout
         .transform(utf8.decoder)
@@ -1203,10 +1714,19 @@ class Executor {
     final stderrDone = proc.stderr.forEach(errBytes.addAll);
 
     final code = await proc.exitCode;
+    watch?.cancel();
     await Future.wait([stdoutDone, stderrDone]).catchError((_) => <void>[]);
-    _current = null;
+    _procs.remove(proc);
+    _onGpu.remove(proc.pid);
+    EncodePriority.remove(proc.pid);
 
-    return RunResult(code, '', utf8.decode(errBytes, allowMalformed: true));
+    final stalled = _stalled.remove(proc.pid);
+    return RunResult(
+      stalled ? -1 : code,
+      '',
+      '${utf8.decode(errBytes, allowMalformed: true)}'
+          '${stalled ? '\n$_kStalled' : ''}',
+    );
   }
 
   // --- 더 다듬기 ------------------------------------------------------------
@@ -1297,7 +1817,11 @@ class Executor {
           pc.range.length.toStringAsFixed(3),
         ]);
       }
-      args.addAll(['-i', c.spec.path]);
+      args.addAll([
+        ...SeekPlan.probeArgs(c.spec.path),
+        '-i',
+        c.spec.path,
+      ]);
       final v = pc.fx.volume;
       chains.add(
         '[$i:a:0]aresample=48000,aformat=channel_layouts=stereo'
@@ -1331,6 +1855,7 @@ class Executor {
       '-nostdin',
       '-progress',
       'pipe:1',
+      ...SeekPlan.probeArgs(path),
       '-i',
       path,
       '-map',
@@ -1376,10 +1901,11 @@ class Executor {
         '-t',
         sk.inputLength(range.length).toStringAsFixed(3),
       ],
+      ...SeekPlan.probeArgs(clip.spec.path),
       '-i',
       clip.spec.path,
       '-map',
-      '0:v:0',
+      '0:V:0',
       '-an',
       '-vf',
       chain,
@@ -1511,9 +2037,135 @@ class Executor {
     }
   }
 
+  static const _kSourceGone = '영상 파일을 찾을 수 없습니다. 이동하거나 지워졌을 수 있습니다.';
+
+  /// 원본이 온전하지 않아(복사하다 끊김 등) 비어 버린 뒷부분의 길이(초). 없으면 null.
+  ///
+  /// ffmpeg 은 읽을 수 있는 데까지만 만들고 성공했다고 한다. 나머지는 멈춘 화면과
+  /// 무음으로 채워지므로, 알려 주지 않으면 재생해 보기 전에는 모른다.
+  /// [fps] 는 다시 만들 때의 프레임 수(그대로 이어붙이기면 null). 마지막 장면이 길게
+  /// 이어지는 멀쩡한 영상도 있어서, 읽다가 난 오류가 함께 있을 때만 그렇게 본다.
+  static double? missingTail(String stderr, double expected, double? fps) {
+    if (!RegExp(
+      'corrupt|partial file|error during demuxing|invalid nal unit|'
+      'truncat|ended prematurely|invalid data found',
+      caseSensitive: false,
+    ).hasMatch(stderr)) {
+      return null;
+    }
+    double made;
+    if (fps != null) {
+      final m = RegExp(r'frame=\s*(\d+)').allMatches(stderr).lastOrNull;
+      if (m == null) return null;
+      // 끝에 늘려 붙인 1초(kVideoTailPad)는 진짜 장면이 아니다.
+      made = int.parse(m.group(1)!) / fps;
+      if (made < expected - 0.2) made -= 1;
+    } else {
+      final m = RegExp(
+        r'time=(\d+):(\d+):(\d+\.\d+)',
+      ).allMatches(stderr).lastOrNull;
+      if (m == null) return null;
+      made =
+          int.parse(m.group(1)!) * 3600.0 +
+          int.parse(m.group(2)!) * 60 +
+          double.parse(m.group(3)!);
+    }
+    final lost = expected - made;
+    return lost > 1 ? lost.clamp(0, expected).toDouble() : null;
+  }
+
+  /// 완성된 작업 아래에 보여 줄 말. 문제가 없으면 null.
+  static String? brokenNotice(Map<String, double> broken) {
+    if (broken.isEmpty) return null;
+    final first = broken.entries.first;
+    final more = broken.length > 1 ? ' 외 ${broken.length - 1}개' : '';
+    final lost = formatDurationKorean(first.value.roundToDouble());
+    return '끝까지 읽지 못한 영상이 있습니다: ${first.key} (뒷부분 약 $lost 없음)$more\n'
+        '복사가 덜 된 파일일 수 있습니다. 원본을 확인해 주세요.';
+  }
+
+  /// 다 만든 파일을 열어 보고, 예상과 다르면 알려 줄 말을 돌려준다.
+  ///
+  /// ffmpeg 은 소리나 뒷부분을 빠뜨리고도 성공했다고 할 때가 있다.
+  Future<String?> _inspect(
+    String path, {
+    required double seconds,
+    required bool lossless,
+    required bool wantAudio,
+  }) async {
+    final res = await runCaptured(tools.ffprobePath, [
+      '-v',
+      'error',
+      '-print_format',
+      'json',
+      '-show_entries',
+      'stream=codec_type,codec_name,sample_rate,duration,nb_frames',
+      path,
+    ], timeout: const Duration(seconds: 60));
+    try {
+      final streams = ((jsonDecode(res.stdout) as Map)['streams'] as List)
+          .cast<Map<String, dynamic>>();
+      log.line('결과 확인(예상 ${seconds.toStringAsFixed(2)}초): ${jsonEncode(streams)}');
+      return resultNotice(
+        streams,
+        seconds: seconds,
+        lossless: lossless,
+        wantAudio: wantAudio,
+      );
+    } on Object {
+      log.line('결과 확인 못 함: ${res.stderr}');
+      return null;
+    }
+  }
+
+  /// 만든 파일([streams] 는 ffprobe 결과)이 예상과 다르면 보여 줄 말. 멀쩡하면 null.
+  static String? resultNotice(
+    List<Map<String, dynamic>> streams, {
+    required double seconds,
+    required bool lossless,
+    required bool wantAudio,
+  }) {
+    Map<String, dynamic>? find(String type) =>
+        streams.where((s) => s['codec_type'] == type).firstOrNull;
+    double number(Object? v) => double.tryParse('$v') ?? 0;
+    // 조각마다 남는 여백이나 원본에 적힌 길이의 오차로는 걸리지 않을 만큼.
+    bool tooShort(double made, double want) => made < want * 0.98 - 2;
+    const check = '재생해서 확인해 주세요.';
+
+    final shown = number(find('video')?['duration']);
+    if (tooShort(shown, seconds)) {
+      return '만든 영상이 예상보다 짧습니다 (예상 ${formatDurationKorean(seconds)}, '
+          '실제 ${formatDurationKorean(shown)}). $check';
+    }
+    if (!wantAudio) return null;
+    final audio = find('audio');
+    if (audio == null) return '만든 영상에 소리가 들어 있지 않습니다. $check';
+    // 중간이 비어도 소리 길이는 그대로 적히므로, 담긴 양(한 토막 1024표본)을 센다.
+    // 그대로 이어붙이면 원본의 소리 형식마다 한 토막의 크기가 달라 세지 않는다.
+    final rate = number(audio['sample_rate']);
+    if (lossless || rate <= 0) return null;
+    if (tooShort(number(audio['nb_frames']) * 1024 / rate, shown)) {
+      return '만든 영상에서 소리가 일부 빠졌을 수 있습니다. $check';
+    }
+    return null;
+  }
+
+  /// 저장 공간·권한·파일 없음처럼 만드는 방법을 바꿔도 소용없는 오류인가.
+  static bool _diskProblem(String stderr) {
+    final s = stderr.toLowerCase();
+    return s.contains('no space left') ||
+        s.contains('permission denied') ||
+        s.contains('access is denied') ||
+        s.contains('no such file');
+  }
+
   static bool _looksLikeGpuFailure(String stderr) {
     final s = stderr.toLowerCase();
-    return s.contains('nvenc') ||
+    // 만들다가 난 오류에는 인코더 이름이 늘 섞여 있다. 저장 공간이나 파일 문제는
+    // 다시 해도 같으므로(공간이 찰 때까지 또 만든다) 그래픽카드 탓으로 보지 않는다.
+    if (_diskProblem(stderr)) return false;
+    return s.contains(_kStalled) ||
+        s.contains('nvenc') ||
         s.contains('cuda') ||
         s.contains('qsv') ||
         s.contains('amf') ||
@@ -1547,7 +2199,7 @@ class Executor {
           : '$fileName 파일이 손상되어 읽을 수 없습니다.';
     }
     if (s.contains('no such file')) {
-      return '영상 파일을 찾을 수 없습니다. 이동하거나 지워졌을 수 있습니다.';
+      return _kSourceGone;
     }
     if (s.contains('height not divisible') ||
         s.contains('width not divisible')) {

@@ -36,6 +36,25 @@ class SeekPlan {
 
   List<String> get inputArgs => ['-ss', seek.toStringAsFixed(3)];
 
+  /// `-i` 앞에 놓아, 어떤 트랙이 들었는지 파일 앞부분을 더 멀리까지 보게 한다.
+  ///
+  /// 파일 앞에 목록이 없는 형식([_noIndex])은 처음 5MB 만 보고 정하는데, 화질이
+  /// 아주 높으면 첫 장면만으로 5MB 를 넘어 소리 정보를 얻지 못한다.
+  static List<String> probeArgs(String path) =>
+      _noIndex.contains(p.extension(path).toLowerCase())
+      ? const [
+          '-probesize',
+          kProbeSize,
+          // 길이를 잴 때 파일 끝도 16MB 까지 본다(값은 64로 나눠 쓰인다). 기본
+          // 250KB 로는 화질이 높으면 마지막 장면을 놓쳐 길이가 짧게 나온다.
+          '-duration_probesize',
+          '1073741824',
+        ]
+      : const [];
+
+  /// 앞부분을 이만큼까지 본다(바이트). 대개 5초 분량에서 먼저 멈춘다.
+  static const kProbeSize = '200000000';
+
   /// 입력 쪽 `-t` 로 줄 길이.
   double inputLength(double length) => length + lead;
 

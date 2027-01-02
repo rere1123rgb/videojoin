@@ -171,3 +171,133 @@ class ProcessGuard {
     }
   }
 }
+
+/// 영상을 만드는 ffmpeg 의 우선순위.
+///
+/// 편집 창을 열어 두거나 멈춘 장면을 찾는 동안만 낮춘다([whileBusy]). 같은
+/// 우선순위면 CPU 가 약한 PC 에서 미리보기가 밀린다. 늘 낮추면 코어가 두 종류인
+/// CPU 에서 윈도우가 느린 코어로만 돌릴 수 있어, 평소에는 건드리지 않는다.
+class EncodePriority {
+  static const int _idle = 0x0040;
+  static const int _belowNormal = 0x4000;
+
+  /// PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION
+  static const int _access = 0x0200 | 0x1000;
+
+  static final Set<int> _pids = {};
+
+  /// 낮춘 것들의 원래 값.
+  static final Map<int, int> _original = {};
+  static int _busy = 0;
+
+  /// 지금 낮춰 둔 상태인가.
+  static bool get lowered => _busy > 0;
+
+  /// 만드는 ffmpeg 을 띄울 때마다 알린다. 끝나면 [remove].
+  static void add(int pid) {
+    _pids.add(pid);
+    if (_busy > 0) _lower(pid);
+  }
+
+  static void remove(int pid) {
+    _pids.remove(pid);
+    _original.remove(pid);
+  }
+
+  /// [body] 가 끝날 때까지 만드는 쪽이 CPU 를 양보한다.
+  static Future<T> whileBusy<T>(Future<T> Function() body) async {
+    if (_busy++ == 0) _pids.forEach(_lower);
+    try {
+      return await body();
+    } finally {
+      if (--_busy == 0) {
+        _original
+          ..forEach((pid, v) => _withProcess(pid, (_, set, h) => set(h, v)))
+          ..clear();
+      }
+    }
+  }
+
+  static void _lower(int pid) => _withProcess(pid, (get, set, h) {
+    final now = get(h);
+    // 사용자가 이미 더 낮춰 둔 것을 올리지 않는다.
+    if (now == 0 || now == _idle || now == _belowNormal) return 0;
+    if (set(h, _belowNormal) != 0) _original[pid] = now;
+    return now;
+  });
+
+  /// 지금 우선순위(윈도우의 priority class). 모르면 0.
+  static int classOf(int pid) => _withProcess(pid, (get, _, h) => get(h));
+
+  static int _withProcess(
+    int pid,
+    int Function(int Function(int) get, int Function(int, int) set, int handle)
+    act,
+  ) {
+    if (!Platform.isWindows || pid <= 0) return 0;
+    try {
+      final k32 = DynamicLibrary.open('kernel32.dll');
+      final open = k32
+          .lookupFunction<
+            IntPtr Function(Uint32, Int32, Uint32),
+            int Function(int, int, int)
+          >('OpenProcess');
+      final close = k32
+          .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+            'CloseHandle',
+          );
+      final get = k32
+          .lookupFunction<Uint32 Function(IntPtr), int Function(int)>(
+            'GetPriorityClass',
+          );
+      final set = k32
+          .lookupFunction<
+            Int32 Function(IntPtr, Uint32),
+            int Function(int, int)
+          >('SetPriorityClass');
+      final h = open(_access, 0, pid);
+      if (h == 0) return 0;
+      try {
+        return act(get, set, h);
+      } finally {
+        close(h);
+      }
+    } on Object {
+      return 0;
+    }
+  }
+}
+
+/// 지금 쓸 수 있는 메모리(바이트). 알 수 없으면 null.
+int? availableMemory() {
+  if (!Platform.isWindows) return null;
+  try {
+    final k32 = DynamicLibrary.open('kernel32.dll');
+    final alloc = k32
+        .lookupFunction<
+          IntPtr Function(Uint32, IntPtr),
+          int Function(int, int)
+        >('LocalAlloc');
+    final free = k32
+        .lookupFunction<IntPtr Function(IntPtr), int Function(int)>(
+          'LocalFree',
+        );
+    final status = k32
+        .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+          'GlobalMemoryStatusEx',
+        );
+    // MEMORYSTATUSEX 는 64바이트. 첫 칸에 크기를 적어 넘기고 16번째 자리에서
+    // 남은 실제 메모리를 읽는다.
+    final mem = alloc(0x40, 64);
+    if (mem == 0) return null;
+    try {
+      Pointer<Uint32>.fromAddress(mem).value = 64;
+      if (status(mem) == 0) return null;
+      return Pointer<Uint64>.fromAddress(mem + 16).value;
+    } finally {
+      free(mem);
+    }
+  } on Object {
+    return null;
+  }
+}

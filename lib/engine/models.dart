@@ -88,6 +88,12 @@ class VideoSpec {
   final int? audioChannels;
   final int? audioBitrate;
 
+  /// 비월주사(캠코더의 1080i). 한 장면에 두 순간이 줄무늬로 섞여 있다.
+  final bool interlaced;
+
+  /// 파일이 그 자리에 없다(옮겼거나 지웠거나 외장하드를 안 꽂음).
+  final bool missing;
+
   const VideoSpec({
     required this.path,
     required this.fileSize,
@@ -95,6 +101,8 @@ class VideoSpec {
     required this.fileCreated,
     this.metaCreationTime,
     this.ok = true,
+    this.missing = false,
+    this.interlaced = false,
     this.errorMessage,
     this.rawWidth = 0,
     this.rawHeight = 0,
@@ -123,8 +131,10 @@ class VideoSpec {
     DateTime mod = DateTime.now();
     DateTime created = DateTime.now();
     int size = 0;
+    var missing = false;
     try {
       final st = File(path).statSync();
+      missing = st.type == FileSystemEntityType.notFound;
       mod = st.modified;
       created = st.changed;
       size = st.size;
@@ -137,6 +147,7 @@ class VideoSpec {
       fileModified: mod,
       fileCreated: created,
       ok: false,
+      missing: missing,
       errorMessage: message,
     );
   }
@@ -221,6 +232,7 @@ class VideoSpec {
     displayHeight,
     pixFmt,
     '$sarNum:$sarDen',
+    containerRotation,
     frameRate.reduced().toFFmpegArg(),
     hasAudio ? (audioCodec ?? '') : 'noaudio',
     audioSampleRate ?? 0,

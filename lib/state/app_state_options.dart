@@ -51,7 +51,8 @@ extension AppStateOptions on AppState {
       videoBitrate: effectiveBitrate,
       codec: codec,
       fitMode: fitMode,
-      useGpu: useGpu && encoders.anyGpu,
+      // 아직 확인하는 중이면 고른 대로 둔다. 만들 때 없으면 CPU 로 만든다.
+      useGpu: useGpu && (encoders.anyGpu || _detecting != null),
       smoothTransitions: smoothTransitions && !useLossless,
       transitionStyle: transitionStyle,
       transitionLength: transitionLength,
@@ -209,7 +210,11 @@ extension AppStateOptions on AppState {
     final pl = plan;
     final s = buildSettings();
     if (pl == null || s == null) return 0;
-    return pl.estimateSeconds(s, gpuAvailable: encoders.anyGpu);
+    return pl.estimateSeconds(
+      s,
+      gpuAvailable: encoders.anyGpu,
+      nvidia: encoders.h264Nvenc,
+    );
   }
 
   /// 저장할 드라이브의 여유 공간(바이트). 알 수 없으면 -1.
@@ -236,7 +241,13 @@ extension AppStateOptions on AppState {
   String? get blockingIssue {
     if (clips.isEmpty) return null;
     if (clips.where((c) => c.spec.ok).isEmpty) {
-      return '읽을 수 있는 영상이 없습니다.';
+      return missingClipCount > 0
+          ? '원본 영상을 찾을 수 없습니다.'
+          : '읽을 수 있는 영상이 없습니다.';
+    }
+    // 모르고 만들면 그 영상이 빠진 결과물이 나오고 편집 내역도 사라진다.
+    if (missingClipCount > 0) {
+      return '찾을 수 없는 영상 $missingClipCount개가 있습니다. 다시 찾거나 목록에서 빼 주세요.';
     }
     // 자동 이름은 폴더명에서 만들고 금지 문자를 이미 걸러내므로
     // 사용자가 직접 넣은 이름만 검사한다.

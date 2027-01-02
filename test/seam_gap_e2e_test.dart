@@ -114,8 +114,9 @@ void main() {
       final a = await _pts(s.outputPath, 'a:0');
       final vStep = _maxStep(v), aStep = _maxStep(a);
       printOnFailure('max video step ${vStep * 1000}ms, audio ${aStep * 1000}ms');
-      // 한 프레임(33ms) + AAC 한 덩어리(21ms) 정도까지는 남는다(고치기 전 190ms).
-      expect(vStep, lessThan(0.07));
+      // 한 프레임(33ms) + AAC 앞 여백(21ms) + 끝을 한 덩어리에 맞춘 것(21ms 까지)은
+      // 남는다.
+      expect(vStep, lessThan(0.08));
       // 겹치기에서 소리가 늦게 시작하는 영상은 52ms 가 남는다(고치기 전부터).
       expect(aStep, lessThan(style == null ? 0.03 : 0.07));
       expect((v.last - a.last).abs(), lessThan(0.06), reason: '끝에서 화면·소리 어긋남');

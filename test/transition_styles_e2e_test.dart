@@ -196,8 +196,9 @@ void main() {
     print('[RESULT] mixed: expected=$expected fmt=${fmt.toStringAsFixed(3)} '
         'v=${v.toStringAsFixed(3)} a=${a.toStringAsFixed(3)} '
         '|v-a|=${(v - a).abs().toStringAsFixed(3)}');
-    // 조각 아홉 개가 이어져 조각마다 붙는 ~0.02초(AAC 패딩)가 쌓인다.
-    expect(fmt, closeTo(expected, 0.25));
+    // 조각 아홉 개가 이어져, 조각마다 붙는 AAC 여백(앞 1024표본 + 끝 맞춤,
+    // 0.021~0.043초)이 쌓인다.
+    expect(fmt, closeTo(expected, units.length * 0.043));
     expect((v - a).abs(), lessThan(0.15));
     expect(await _leftover(work), 0, reason: 'ffmpeg 이 남았다');
   }, timeout: const Timeout(Duration(minutes: 5)));

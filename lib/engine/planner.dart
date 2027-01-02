@@ -313,7 +313,8 @@ class JobPlan {
     final valid = clips.where((c) => c.spec.ok).toList();
     final warnings = <PlanWarning>[];
 
-    for (final c in clips.where((c) => !c.spec.ok)) {
+    // 원본이 없는 영상은 목록 위에 따로 한 번만 알린다(외장하드를 안 꽂으면 수십 개다).
+    for (final c in clips.where((c) => !c.spec.ok && !c.spec.missing)) {
       warnings.add(
         PlanWarning(
           WarningLevel.error,
@@ -584,6 +585,9 @@ class JobPlan {
     final sizes = clips.map((c) => '${c.finalWidth}x${c.finalHeight}').toSet();
     if (sizes.length > 1) reasons.add('화면 크기');
 
+    final turns = clips.map((c) => c.spec.containerRotation).toSet();
+    if (turns.length > 1) reasons.add('찍은 방향');
+
     final fps = clips
         .map((c) => c.spec.frameRate.reduced().toFFmpegArg())
         .toSet();
@@ -765,7 +769,14 @@ class JobPlan {
 
   /// 예상 소요 시간(초). 어디까지나 초기 추정치다.
   /// 실제 진행 중에는 ffmpeg 이 보고하는 실측 속도로 갈아끼운다.
-  double estimateSeconds(OutputSettings s, {bool gpuAvailable = true}) {
+  ///
+  /// [nvidia] 면 그래픽카드가 엔비디아다. 둘씩 함께 만들어 더 빠르지만, 압축 장치가
+  /// 하나인 그래픽카드가 많아 하나씩 만들 때의 속도로 잡는다.
+  double estimateSeconds(
+    OutputSettings s, {
+    bool gpuAvailable = true,
+    bool nvidia = false,
+  }) {
     if (s.lossless) {
       // 디스크 복사 속도가 지배한다. 보수적으로 120MB/s 로 잡는다.
       const bytesPerSec = 120 * 1024 * 1024;
@@ -778,7 +789,7 @@ class JobPlan {
     // 실시간 대비 처리 배속 (1.0 = 영상 길이와 같은 시간이 걸림)
     double speed;
     if (s.useGpu && gpuAvailable) {
-      speed = 8.0 * (1920 * 1080) / px;
+      speed = (nvidia ? 12.0 : 8.0) * (1920 * 1080) / px;
     } else {
       speed = 1.6 * (1920 * 1080) / px;
     }
@@ -794,7 +805,19 @@ class JobPlan {
     if (s.polish.stabilize) speed *= 0.35;
 
     speed = speed.clamp(0.05, 40.0);
-    return math.max(5, outputDuration(s) / speed);
+
+    // 큰 영상을 작게 만들 때는 압축보다 원본을 푸는 쪽이 오래 걸린다
+    // (4K 장면을 초당 200장쯤 푼다고 본다).
+    var decode = 0.0;
+    for (final c in clips.where((c) => c.spec.ok)) {
+      // 빠르게 돌린 구간도 원본은 다 풀어야 하므로 편집 전 길이로 센다.
+      decode +=
+          c.ranges.fold(0.0, (a, r) => a + r.length) *
+          c.spec.frameRate.toDouble() *
+          (c.spec.rawWidth * c.spec.rawHeight) /
+          (200.0 * 3840 * 2160);
+    }
+    return math.max(5, math.max(outputDuration(s) / speed, decode));
   }
 
   /// 임시 파일까지 포함해 필요한 디스크 여유 공간(바이트).

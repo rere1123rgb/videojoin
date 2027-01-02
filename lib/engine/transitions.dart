@@ -260,11 +260,13 @@ List<String> transitionArgs(
     ...skA.inputArgs,
     '-t',
     _t(skA.inputLength(j.rangeA.length)),
+    ...SeekPlan.probeArgs(a.spec.path),
     '-i',
     a.spec.path,
     ...skB.inputArgs,
     '-t',
     _t(skB.inputLength(j.rangeB.length)),
+    ...SeekPlan.probeArgs(b.spec.path),
     '-i',
     b.spec.path,
   ];
@@ -306,8 +308,8 @@ List<String> transitionArgs(
   }
 
   final filter = [
-    '[0:v:0]${skA.video(j.rangeA.length)}${Executor.buildFilterChain(a, s, fx: unit.fx, stabFile: stabA)},${Executor.kVideoTailPad},trim=duration=$ds[va]',
-    '[1:v:0]${skB.video(j.rangeB.length)}${Executor.buildFilterChain(b, s, fx: j.fxB, stabFile: stabB)},${Executor.kVideoTailPad},trim=duration=$ds[vb]',
+    '[0:V:0]${skA.video(j.rangeA.length)}${Executor.buildFilterChain(a, s, fx: unit.fx, stabFile: stabA)},${Executor.kVideoTailPad},trim=duration=$ds[va]',
+    '[1:V:0]${skB.video(j.rangeB.length)}${Executor.buildFilterChain(b, s, fx: j.fxB, stabFile: stabB)},${Executor.kVideoTailPad},trim=duration=$ds[vb]',
     '[va][vb]xfade=transition=${j.style.xfade}:duration=$ds:offset=0[v]',
     audioChain(unit.fx, a, skA, inA, 'out', 'aa'),
     audioChain(j.fxB, b, skB, inB, 'in', 'ab'),
@@ -329,8 +331,7 @@ List<String> transitionArgs(
     s.frameRate.toFFmpegArg(),
     '-video_track_timescale',
     '90000',
-    '-f',
-    'mpegts',
+    ...Executor.segmentFormat,
     outPath,
   ]);
   return args;

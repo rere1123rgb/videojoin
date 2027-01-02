@@ -70,6 +70,37 @@ void main() {
     expect(s.enqueueCurrent(), isNull);
   }
 
+  test('컴퓨터를 끄느라 보지 못한 알림은 다음에 켤 때 한 번 보여 준다', () async {
+    final s = await ready();
+    await enqueueQuick(s, '알림_A', 'same_a.mp4');
+    await enqueueQuick(s, '알림_B', 'same_b.mp4');
+    expect(
+      await waitUntil(
+        () => s.queue.every((j) => j.status == QueuedStatus.done),
+        const Duration(seconds: 60),
+      ),
+      isTrue,
+    );
+    // 알릴 것이 없으면 남기지 않는다.
+    await s.rememberNotices();
+    final quiet = AppState();
+    await quiet.init();
+    expect(quiet.unseenNotices, isEmpty);
+
+    s.queue.first.notice = '끝까지 읽지 못한 영상이 있습니다';
+    await s.rememberNotices();
+    final next = AppState();
+    await next.init();
+    expect(next.unseenNotices.single, startsWith('알림_A.mp4\n끝까지'));
+    await next.forgetNotices();
+    final later = AppState();
+    await later.init();
+    expect(later.unseenNotices, isEmpty);
+    for (final a in [s, quiet, next, later]) {
+      a.dispose();
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('기다리는 작업끼리 차례를 바꿀 수 있다', () async {
     final s = await ready();
     await enqueueSlow(s, '차례_앞');
@@ -278,7 +309,7 @@ void main() {
     again.dispose();
   }, timeout: const Timeout(Duration(minutes: 5)));
 
-  test('영상이 없어진 작업은 되살리지 않고 몇 개인지 알려 준다', () async {
+  test('영상이 없어진 작업은 만들지 않고 원본 없음으로 남긴다', () async {
     // 영상을 복사해 걸어 둔 뒤, 꺼져 있는 사이에 지워진 상황을 만든다.
     final tmp = p.join(outDir, '사라질 영상.mp4');
     File(p.join(testdata, 'same_a.mp4')).copySync(tmp);
@@ -301,8 +332,9 @@ void main() {
     again.enableQueueStore(storePath);
     expect(again.pendingRestoreCount, 2);
     expect(await again.answerRestore(true), 1);
-    expect(again.queue.length, 1);
-    expect(again.queue.single.settings.outputName, '없어짐_앞');
+    expect(again.queue.length, 2);
+    expect(again.queue.first.settings.outputName, '없어짐_앞');
+    expect(again.queue.last.status, QueuedStatus.missing);
 
     await again.prepareForExit();
     again.dispose();

@@ -44,6 +44,7 @@ extension AppStateInit on AppState {
     updateIntroShown = _prefs?.getBool('updateIntroShown') ?? false;
     updateShowNotes = _prefs?.getBool('updateShowNotes') ?? true;
     openFolderWhenDone = _prefs?.getBool('openFolderWhenDone') ?? false;
+    unseenNotices = _prefs?.getStringList('unseenNotices') ?? const [];
     preventSleep = _prefs?.getBool('preventSleep') ?? false;
     smoothTransitions = _prefs?.getBool('smoothTransitions') ?? false;
     // 예전 버전은 'transitionColor'(black/white)만 저장했다.
@@ -88,8 +89,17 @@ extension AppStateInit on AppState {
     notifyListeners();
 
     // 하드웨어 인코더 감지는 시간이 조금 걸리므로 화면을 먼저 띄우고 뒤에서 돌린다.
-    encoders = await EncoderSupport.detect(found);
-    if (!encoders.anyGpu) useGpu = false;
+    final detecting = () async {
+      try {
+        encoders = await EncoderSupport.detect(found);
+      } on Object {
+        // 확인하지 못하면 그래픽카드 없이 만든다.
+      }
+      if (!encoders.anyGpu) useGpu = false;
+    }();
+    _detecting = detecting;
+    await detecting;
+    _detecting = null;
     notifyListeners();
   }
 

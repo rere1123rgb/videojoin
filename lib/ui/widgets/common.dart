@@ -573,6 +573,22 @@ class SummaryRow extends StatelessWidget {
 }
 
 /// 한글 낱말이 줄 끝에서 글자 단위로 잘리지 않게, 낱말 안 글자 사이에
+/// [다시 찾기] 를 눌렀는데 아직 원본이 없을 때.
+void showStillMissing(BuildContext context, {bool gone = true}) {
+  final d = Dim.of(context);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          gone ? '아직 원본 영상을 찾을 수 없습니다.' : '아직 영상을 읽을 수 없습니다.',
+          style: TextStyle(fontSize: d.px(17)),
+        ),
+        backgroundColor: AppColors.danger,
+      ),
+    );
+}
+
 /// 줄바꿈 금지 문자(U+2060)를 넣는다. 줄은 띄어쓰기에서만 바뀐다.
 String keepWords(String s) =>
     s.replaceAllMapped(RegExp(r'(?<=\S)(?=\S)'), (_) => '\u2060');

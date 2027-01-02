@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../engine/models.dart';
 import '../../engine/still_finder.dart';
+import '../../engine/suspend.dart';
 import '../../state/app_state.dart';
 import '../editor/editor_controller.dart';
 import '../editor/parts/editor_buttons.dart';
@@ -146,7 +147,9 @@ class _BulkActionsRowState extends State<BulkActionsRow> {
           }
         }
 
-        await Future.wait([for (var i = 0; i < 3; i++) worker()]);
+        await EncodePriority.whileBusy(
+          () => Future.wait([for (var i = 0; i < 3; i++) worker()]),
+        );
       }
     } on Object {
       failed = true;

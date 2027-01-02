@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'ffmpeg_tools.dart';
 import 'models.dart';
 import 'rational.dart';
+import 'seek.dart';
 
 /// ffprobe 로 영상 파일의 실제 스펙을 읽어낸다.
 class Prober {
@@ -35,6 +36,7 @@ class Prober {
       'json',
       '-show_format',
       '-show_streams',
+      ...SeekPlan.probeArgs(path),
       path,
     ], timeout: const Duration(seconds: 60));
 
@@ -178,6 +180,7 @@ class Prober {
       durationSec: duration,
       videoCodec: (video['codec_name'] as String?) ?? '',
       pixFmt: (video['pix_fmt'] as String?) ?? '',
+      interlaced: const {'tt', 'bb', 'tb', 'bt'}.contains(video['field_order']),
       videoStreamBitrate: _toInt(video['bit_rate']),
       formatBitrate: _toInt(format['bit_rate']),
       sarNum: sar.$1,

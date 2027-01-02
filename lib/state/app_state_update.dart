@@ -113,6 +113,16 @@ extension AppStateUpdate on AppState {
     }
   }
 
+  /// 맡겨 둔 목록을 쓰지 않고 지운다([answerList] 로 이미 불러왔을 때).
+  Future<void> dropResumeList({String? path}) async {
+    try {
+      final f = File(path ?? resumeListPath);
+      if (f.existsSync()) f.deleteSync();
+    } on Object {
+      // 다음에 지운다.
+    }
+  }
+
   Future<void> setUpdateShowNotes(bool v) async {
     updateShowNotes = v;
     await _prefs?.setBool('updateShowNotes', v);
@@ -225,6 +235,7 @@ extension AppStateUpdate on AppState {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       await saveResumeList();
+      flushList();
       saveWhatsNew(m);
       await _upd.launchInstaller(appZip: app, ffmpegZip: ff);
       return null;

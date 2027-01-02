@@ -72,6 +72,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 대기열이 비었거나 전부 끝났으면 묻지 않고 그냥 닫는다.
   Future<AppExitResponse> _onExitRequested() async {
     final state = widget.state;
+    // 올려 둔 목록은 묻지 않고 적어 둔다. 다음에 켤 때 불러올지 묻는다.
+    state.flushList();
     if (!state.hasUnfinishedWork) return AppExitResponse.exit;
     if (!mounted) return AppExitResponse.exit;
 
@@ -94,7 +96,21 @@ class _HomeScreenState extends State<HomeScreen> {
     final note = s.updateLaunchNote;
     if (note != null) {
       // 업데이트하느라 닫았던 목록을 되살린다.
-      final restored = await s.restoreResumeList();
+      var restored = 0;
+      try {
+        if (s.pendingListCount > 0) {
+          restored = (await s.answerList(true)).restored;
+          await s.dropResumeList();
+        } else {
+          // 목록을 늘 저장하지 않던 옛 버전에서 올라온 경우.
+          restored = await s.restoreResumeList();
+        }
+      } finally {
+        // 불러오지 못했으면 평소처럼 불러올지 묻는다.
+        s.updateLaunchNote = null;
+      }
+      // 대기열을 이어서 만들지 묻는 창과 겹치지 않게 한다.
+      await _waitForQuestions();
       // 새 판이 적어 둔 바뀐 내용(되돌린 경우엔 지운다).
       final wn = s.takeWhatsNew();
       if (mounted && note == 'updated' && wn != null && s.updateShowNotes) {
@@ -138,9 +154,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     if (first) {
       // 새 판이 없거나 확인하지 못했어도 창을 띄워 설정을 보여 준다.
-      while (mounted && (ModalRoute.of(context)?.isCurrent == false)) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      }
+      await _waitForQuestions();
       if (!mounted) return;
       await s.markUpdateIntroShown();
       if (!mounted) return;
@@ -152,15 +166,25 @@ class _HomeScreenState extends State<HomeScreen> {
     // (관리자 확인 창을 거절했는데 켤 때마다 또 뜨면 곤란하다).
     final auto = s.updateAuto && note != 'failed';
     if (!auto && !s.updateWorthAsking) return;
-    while (mounted && (ModalRoute.of(context)?.isCurrent == false)) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
+    await _waitForQuestions();
     if (!mounted) return;
     if (auto && s.queueActive) {
       // 만드는 중이면 기다리지 않고 버튼만 노랗게 둔다(다음에 켤 때 다시).
       return;
     }
     await showUpdateDialog(context, s, auto: auto, atStartup: true);
+  }
+
+  /// 떠 있는 창이 닫히고 이어질 질문(대기열·지난번 목록)도 끝날 때까지 기다린다.
+  Future<void> _waitForQuestions() async {
+    final s = widget.state;
+    while (mounted &&
+        (ModalRoute.of(context)?.isCurrent == false ||
+            s.pendingRestoreCount > 0 ||
+            s.pendingListCount > 0 ||
+            _askingList)) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   Widget _checkingOverlay(BuildContext context) {
@@ -323,6 +347,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 두 시간짜리 작업에서 창을 최소화해 두어도 진행 상황이 보인다.
   bool _askingShortcut = false;
   bool _askingRestore = false;
+  bool _askingList = false;
+  bool _showingNotices = false;
 
   /// 지난번에 끝내지 못한 작업을 이어서 만들지 묻는다.
   Future<void> _askRestore() async {
@@ -382,14 +408,121 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    final lost = await state.answerRestore(resume ?? false);
-    _askingRestore = false;
-    if (!mounted) return;
-    if (lost > 0) {
-      _toast(context, '작업 $lost개는 영상 파일을 찾을 수 없어 되살리지 못했습니다.', isError: true);
+    try {
+      await state.answerRestore(resume ?? false);
+    } finally {
+      _askingRestore = false;
+      // 다음 질문(지난번 목록·바로가기)이 밀려 있었다면 이제 물어볼 차례다.
+      if (mounted) _onStateChanged();
     }
-    // 바로가기 질문이 밀려 있었다면 이제 물어볼 차례다.
-    _onStateChanged();
+  }
+
+  /// 지난번에 만든 뒤 컴퓨터가 꺼져서 보지 못한 알림을 보여 준다.
+  Future<void> _showNotices() async {
+    final d = Dim.of(context);
+    final state = widget.state;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Row(
+          children: [
+            Icon(
+              Icons.info_outline,
+              color: AppColors.warning,
+              size: d.px(30),
+            ),
+            SizedBox(width: d.px(10)),
+            Flexible(
+              child: Text(
+                '지난번에 만든 영상을 확인해 주세요',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: d.px(560),
+          child: Text(
+            keepWords(state.unseenNotices.join('\n\n')),
+            style: TextStyle(fontSize: d.px(17)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('확인', style: TextStyle(fontSize: d.px(17))),
+          ),
+        ],
+      ),
+    );
+    await state.forgetNotices();
+    _showingNotices = false;
+    if (mounted) _onStateChanged();
+  }
+
+  /// 지난번에 대기열에 올리지 않고 닫은 목록을 불러올지 묻는다.
+  Future<void> _askList() async {
+    final d = Dim.of(context);
+    final state = widget.state;
+    final n = state.pendingListCount;
+
+    final resume = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Row(
+          children: [
+            Icon(Icons.history, color: AppColors.primary, size: d.px(30)),
+            SizedBox(width: d.px(10)),
+            Flexible(
+              child: Text(
+                '지난번에 하던 목록이 있습니다',
+                style: TextStyle(
+                  fontSize: d.px(22),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: d.px(560),
+          child: Text(
+            keepWords(
+              '영상 $n개를 올려 둔 채로 프로그램이 꺼졌습니다.\n'
+              '불러올까요? 순서와 편집한 내용, 저장 설정까지 그대로 불러옵니다.',
+            ),
+            style: TextStyle(fontSize: d.px(17)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              '버리기',
+              style: TextStyle(fontSize: d.px(17), color: AppColors.danger),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('불러오기', style: TextStyle(fontSize: d.px(17))),
+          ),
+        ],
+      ),
+    );
+
+    try {
+      await state.answerList(resume ?? false);
+    } finally {
+      // 불러오다 오류가 나도 다시 물을 수 있게 둔다.
+      _askingList = false;
+      if (mounted) _onStateChanged();
+    }
   }
 
   void _onStateChanged() {
@@ -428,10 +561,45 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     // 지난번에 끝내지 못한 작업이 있으면 이어서 할지 먼저 물어본다.
-    if (s.pendingRestoreCount > 0 && !_askingRestore && mounted) {
+    if (s.initialized &&
+        s.fatalError == null &&
+        s.pendingRestoreCount > 0 &&
+        !_askingRestore &&
+        mounted) {
       _askingRestore = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _askRestore();
+      });
+    }
+
+    // 그다음, 올리기 전이던 목록을 불러올지 묻는다. 업데이트 뒤에는 묻지 않고
+    // _startupUpdate 가 불러온다.
+    if (s.initialized &&
+        s.fatalError == null &&
+        s.updateLaunchNote == null &&
+        s.pendingListCount > 0 &&
+        s.pendingRestoreCount == 0 &&
+        !_askingRestore &&
+        !_askingList &&
+        mounted) {
+      _askingList = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _askList();
+      });
+    }
+
+    if (s.unseenNotices.isNotEmpty &&
+        !_showingNotices &&
+        !_askingShortcut &&
+        _updateDone &&
+        s.pendingRestoreCount == 0 &&
+        s.pendingListCount == 0 &&
+        !_askingRestore &&
+        !_askingList &&
+        mounted) {
+      _showingNotices = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showNotices();
       });
     }
 
@@ -441,6 +609,9 @@ class _HomeScreenState extends State<HomeScreen> {
         !_askingShortcut &&
         _updateDone &&
         s.pendingRestoreCount == 0 &&
+        s.pendingListCount == 0 &&
+        !_askingList &&
+        !_showingNotices &&
         mounted) {
       _askingShortcut = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {

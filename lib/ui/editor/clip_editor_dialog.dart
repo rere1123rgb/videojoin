@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../engine/frame_grabber.dart';
 import '../../engine/models.dart';
+import '../../engine/suspend.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -17,7 +18,15 @@ import 'parts/editor_timeline.dart';
 ///
 /// 대화상자는 [UiScale] 바깥에 그려지므로 여는 쪽의 배율을 넘겨 감싼다.
 /// 창 안의 [이전 영상]/[다음 영상] 으로 목록을 차례로 손볼 수 있다.
+///
+/// 열어 둔 동안은 만드는 쪽이 CPU 를 양보해 미리보기가 밀리지 않게 한다.
 Future<void> showClipEditor(
+  BuildContext context,
+  AppState state,
+  ClipItem clip,
+) => EncodePriority.whileBusy(() => _showClipEditor(context, state, clip));
+
+Future<void> _showClipEditor(
   BuildContext context,
   AppState state,
   ClipItem clip,

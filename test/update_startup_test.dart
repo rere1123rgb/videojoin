@@ -511,6 +511,38 @@ void main() {
       expect(find.text('새 버전이 있습니다'), findsNothing);
     });
 
+    testWidgets('컴퓨터를 끄느라 보지 못한 알림은 업데이트 확인이 끝난 뒤 한 번 뜬다', (t) async {
+      final srv = _Server(version: _build);
+      await t.runAsync(srv.start);
+      addTearDown(() => t.runAsync(srv.stop));
+      final s = await launch(
+        t,
+        srv,
+        prefs: {
+          'unseenNotices': ['가족 모임.mp4\n끝까지 읽지 못한 영상이 있습니다'],
+        },
+      );
+      final title = find.text('지난번에 만든 영상을 확인해 주세요');
+      expect(await pumpUntil(t, () => title.evaluate().isNotEmpty), isTrue);
+      expect(overlay, findsNothing);
+      // 낱말이 잘리지 않게 넣은 보이지 않는 글자(U+2060)는 빼고 견준다.
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              (w.data ?? '').replaceAll('\u2060', '').startsWith('가족 모임.mp4'),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('확인'));
+      expect(await pumpUntil(t, () => title.evaluate().isEmpty), isTrue);
+      expect(s.unseenNotices, isEmpty);
+      await pumpFor(t, 600);
+      expect(title, findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('unseenNotices'), isNull);
+    });
+
     testWidgets('켤 때 새 버전이 있으면 창에 [이 버전 건너뛰기] 가 있고 누르면 닫히고 저장된다', (t) async {
       final srv = _Server(version: _build + 100);
       await t.runAsync(srv.start);

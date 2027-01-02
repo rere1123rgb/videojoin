@@ -280,8 +280,8 @@ void main() {
       expect(a.where((x) => x == '-i').length, 2);
       final f = _arg(a, '-filter_complex');
       expect(f, contains('xfade=transition=slideleft:duration=1.000:offset=0'));
-      expect(f, contains('[0:v:0]'));
-      expect(f, contains('[1:v:0]'));
+      expect(f, contains('[0:V:0]'));
+      expect(f, contains('[1:V:0]'));
       expect('scale=1920:1080'.allMatches(f).length, 2);
       expect(f, contains('afade=t=out:st=0:d=1.000'));
       expect(f, contains('afade=t=in:st=0:d=1.000'));
@@ -318,8 +318,8 @@ void main() {
               volume: VolumeLevel.high, brightness: BrightnessLevel.brighter));
       final u = Executor.buildUnits([a, b], s);
       final f = _arg(ex(u[1], s, 'o.ts'), '-filter_complex');
-      final va = f.substring(f.indexOf('[0:v:0]'), f.indexOf('[va]'));
-      final vb = f.substring(f.indexOf('[1:v:0]'), f.indexOf('[vb]'));
+      final va = f.substring(f.indexOf('[0:V:0]'), f.indexOf('[va]'));
+      final vb = f.substring(f.indexOf('[1:V:0]'), f.indexOf('[vb]'));
       expect(va, contains('transpose=1'));
       expect(va, isNot(contains('eq=gamma')));
       expect(vb, contains('eq=gamma=1.25'));

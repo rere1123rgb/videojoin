@@ -389,7 +389,7 @@ void main() {
 
     // 성공한 작업은 작업 폴더를 지운다(이 동작 자체 확인).
     final first = executorFor('resume1.log');
-    final mark = File(p.join(jobDir.path, '000.ts.done'));
+    final mark = File(p.join(jobDir.path, '000_r2.ts.done'));
     var cancelled = false;
     final timer = Timer.periodic(const Duration(milliseconds: 30), (_) {
       if (!cancelled && mark.existsSync()) {

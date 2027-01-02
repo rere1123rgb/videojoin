@@ -48,10 +48,13 @@ Future<void> main(List<String> args) async {
   args = args.where((a) => !a.startsWith('--update')).toList();
   runApp(VideoJoinApp(state: state));
   _listenForSecondLaunch(state);
-  await state.init();
-
-  // 지난번에 끝내지 못한 대기열이 있으면 이어서 할지 물어보게 된다.
+  // 대기열에 올리기 전이던 목록. 업데이트 뒤에는 준비가 끝나자마자 불러오므로
+  // init 보다 먼저 읽어 둔다.
+  state.enableListStore();
+  // 지난번에 끝내지 못한 대기열이 있으면 이어서 할지 물어보게 된다. init 은
+  // 그래픽카드를 확인하느라 몇 초 걸리는데, 그사이 올린 작업도 저장돼야 한다.
   state.enableQueueStore();
+  await state.init();
 
   if (args.isNotEmpty) {
     await state.addPaths(args);

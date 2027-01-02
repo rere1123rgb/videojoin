@@ -25,23 +25,25 @@ extension AppStateQueueStore on AppState {
     if (_exiting) return;
     // 아직 대답을 듣지 못한 지난번 작업이 있으면 덮어쓰지 않는다.
     if (_pendingRestore.isNotEmpty) return;
-    _store?.save(queue);
+    _store?.save(queue, keep: _unrestored);
   }
 
   /// 지난번 작업을 이어서 할지에 대한 대답.
   ///
   /// 이어서 한다면 영상 정보를 다시 읽어 대기열 **맨 뒤**에 붙인다.
-  /// 영상이 하나라도 없어진 작업은 되살리지 않는다 — 빠진 채로 만들면
-  /// 원하던 것과 다른 결과물이 나온다.
-  /// 반환값은 되살리지 못한 작업 수.
+  /// 영상이 하나라도 없어진 작업은 '원본 없음'으로 올리고 만들지 않는다 — 빠진
+  /// 채로 만들면 원하던 것과 다른 결과물이 나온다. [findJobAgain] 으로 다시 찾는다.
+  /// 반환값은 원본을 찾지 못한 작업 수.
   Future<int> answerRestore(bool resume) async {
     final stored = _pendingRestore;
     _pendingRestore = const [];
+    // 되살릴 때까지는 남은 것으로 친다. 영상을 읽는 사이에 꺼져도 잃지 않는다.
+    _unrestored = resume ? List.of(stored) : const [];
     notifyListeners();
 
     if (!resume || tools == null) {
       _saveQueue();
-      return 0;
+      return _unrestored.length;
     }
 
     var lost = 0;
@@ -49,42 +51,79 @@ extension AppStateQueueStore on AppState {
     for (final sj in stored) {
       final specs = await prober.probeAll([for (final c in sj.clips) c.path]);
       if (_disposed) return lost;
-      if (specs.any((s) => !s.ok)) {
-        lost++;
-        continue;
-      }
-      final items = [
-        for (var i = 0; i < specs.length; i++)
-          ClipItem(
-            id: '${_idSeq++}',
-            spec: specs[i],
-            userRotation: sj.clips[i].rotation,
-            edit: AppState._fitEdit(sj.clips[i].edit, specs[i]),
-          ),
-      ];
-      queue.add(
-        QueuedJob(
-          id: 'q${_jobSeq++}',
-          clips: items,
-          settings: sj.settings,
-          plan: JobPlan.analyze(
-            items,
-            smoothTransitions: sj.settings.smoothTransitions,
-            fadeEnds: sj.settings.fadeEnds,
-            polish: sj.settings.polish,
-          ),
-          // 중지·실패한 작업은 저절로 시작하지 않는다.
-          status: sj.status,
-        )
-          ..errorMessage = sj.errorMessage
-          ..reportable = sj.reportable,
-      );
+      final job = _jobFrom(sj, specs, 'q${_jobSeq++}');
+      if (job.status == QueuedStatus.missing) lost++;
+      _unrestored.remove(sj);
+      queue.add(job);
     }
 
     _saveQueue();
     notifyListeners();
     unawaited(_pumpQueue());
     return lost;
+  }
+
+  QueuedJob _jobFrom(StoredJob sj, List<VideoSpec> specs, String id) {
+    final missing = specs.any((s) => !s.ok);
+    final items = [
+      for (var i = 0; i < specs.length; i++)
+        ClipItem(
+          id: '${_idSeq++}',
+          spec: specs[i],
+          userRotation: sj.clips[i].rotation,
+          edit: AppState._restoredEdit(sj.clips[i].edit, specs[i]),
+        ),
+    ];
+    return QueuedJob(
+      id: id,
+      clips: items,
+      settings: sj.settings,
+      plan: JobPlan.analyze(
+        items,
+        smoothTransitions: sj.settings.smoothTransitions,
+        fadeEnds: sj.settings.fadeEnds,
+        polish: sj.settings.polish,
+      ),
+      // 중지·실패한 작업은 저절로 시작하지 않는다.
+      status: missing ? QueuedStatus.missing : sj.status,
+      missingFrom: missing ? sj.status : null,
+    )
+      ..errorMessage = sj.errorMessage
+      ..reportable = sj.reportable;
+  }
+
+  /// '원본 없음' 작업의 영상을 다시 찾는다. 모두 찾으면 원래 상태로 돌아간다.
+  /// 아직도 찾지 못했을 때만 false.
+  Future<bool> findJobAgain(String id) async {
+    final job = queue
+        .where((j) => j.id == id && j.status == QueuedStatus.missing)
+        .firstOrNull;
+    if (job == null || tools == null) return true;
+    final specs = await Prober(
+      tools!,
+    ).probeAll([for (final c in job.clips) c.spec.path]);
+    final i = queue.indexOf(job);
+    // 찾는 사이에 뺐거나, 두 번 눌러 먼저 누른 쪽이 이미 찾았다.
+    if (_disposed || i < 0) return true;
+    final found = _jobFrom(
+      StoredJob(
+        clips: [
+          for (final c in job.clips)
+            (path: c.spec.path, rotation: c.userRotation, edit: c.edit),
+        ],
+        settings: job.settings,
+        status: job.missingFrom!,
+        errorMessage: job.errorMessage,
+        reportable: job.reportable,
+      ),
+      specs,
+      id,
+    );
+    queue[i] = found;
+    _saveQueue();
+    notifyListeners();
+    unawaited(_pumpQueue());
+    return found.status != QueuedStatus.missing;
   }
 
   /// 창을 닫기 직전에 부른다.
@@ -94,6 +133,7 @@ extension AppStateQueueStore on AppState {
   /// 주인 없이 계속 돌 수 있다.
   Future<void> prepareForExit() async {
     if (_suffixSaveTimer != null) _flushSuffix();
+    flushList();
     _saveQueue();
     _exiting = true;
     KeepAwake.release();

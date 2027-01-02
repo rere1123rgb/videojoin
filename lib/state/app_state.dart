@@ -14,6 +14,7 @@ import '../player/audio_track.dart';
 import '../engine/job_log.dart';
 import '../engine/job_queue.dart';
 import '../engine/joblist_file.dart';
+import '../engine/list_store.dart';
 import '../engine/models.dart';
 import '../engine/naming.dart';
 import '../engine/notify.dart';
@@ -24,6 +25,7 @@ import '../engine/queue_store.dart';
 import '../engine/rational.dart';
 import '../engine/shortcuts.dart';
 import '../engine/still_finder.dart';
+import '../engine/suspend.dart';
 import '../engine/auto_trim.dart';
 import '../engine/thumbnailer.dart';
 import '../engine/updater.dart';
@@ -34,6 +36,7 @@ part 'app_state_plan.dart';
 part 'app_state_options.dart';
 part 'app_state_worker.dart';
 part 'app_state_queue_store.dart';
+part 'app_state_list_store.dart';
 part 'app_state_update.dart';
 part 'app_state_autotrim.dart';
 
@@ -47,6 +50,9 @@ enum AppPhase { setup }
 class AppState extends ChangeNotifier {
   FFTools? tools;
   EncoderSupport encoders = const EncoderSupport();
+
+  /// 켠 직후 그래픽카드를 확인하는 중이면 그 작업. 끝나면 null.
+  Future<void>? _detecting;
 
   /// ffmpeg 을 찾지 못했을 때의 안내 메시지.
   String? fatalError;
@@ -164,6 +170,27 @@ class AppState extends ChangeNotifier {
   List<StoredJob> _pendingRestore = const [];
   int get pendingRestoreCount => _pendingRestore.length;
 
+  /// 지난번 작업 가운데 아직 대기열로 옮기지 못한 것. 영상을 읽는 사이에 꺼져도
+  /// 잃지 않게 파일에 함께 적는다.
+  List<StoredJob> _unrestored = const [];
+
+  /// 현재 목록을 적어 두는 곳. null 이면 저장하지 않는다([enableListStore]).
+  ListStore? _listStore;
+  Timer? _listSaveTimer;
+  bool _listRestoring = false;
+
+  /// 지난번에 하던 목록. 불러올지 대답을 들은 뒤 비운다.
+  StoredList? _pendingList;
+  int get pendingListCount =>
+      _listRestoring ? 0 : (_pendingList?.clips.length ?? 0);
+
+  /// 일부 영상을 찾지 못해 크기·프레임을 직접 입력으로 대신 켜 두었는가. 사용자가
+  /// 켠 것이 아니므로 영상을 찾거나 목록을 비우면 끈다.
+  bool _customForMissing = false;
+
+  /// 불러왔지만 영상을 하나도 찾지 못해 아직 쓰지 못한 저장 설정.
+  Map<String, dynamic>? _heldChoices;
+
   /// 그 가운데 중지했거나 실패해서 [다시 시도] 를 눌러야 시작하는 작업 수.
   int get pendingRestoreStopped =>
       _pendingRestore.where((j) => j.status != QueuedStatus.waiting).length;
@@ -194,7 +221,9 @@ class AppState extends ChangeNotifier {
 
   /// 대기열 전체 진행률(0~1). 재생시간 기준 가중.
   double get queueProgress {
-    final active = queue.where((j) => !j.isFinished).toList();
+    final active = queue
+        .where((j) => !j.isFinished && j.status != QueuedStatus.missing)
+        .toList();
     if (active.isEmpty) return 1;
     var total = 0.0;
     var done = 0.0;
@@ -309,6 +338,11 @@ class AppState extends ChangeNotifier {
     return e.copyWith(keep: rs);
   }
 
+  /// 저장해 둔 편집을 되살린다. 영상을 찾지 못했으면 길이를 몰라 맞출 수 없으므로
+  /// 그대로 둔다. 비우면 다시 저장될 때 편집이 사라진다.
+  static ClipEdit _restoredEdit(ClipEdit e, VideoSpec spec) =>
+      spec.ok ? _fitEdit(e, spec) : e;
+
   /// H.264 는 가로·세로가 짝수여야 한다. 홀수가 들어오면 1 올려서 맞춘다.
   static int _even(int v) => v.isEven ? v : v + 1;
 
@@ -329,10 +363,12 @@ class AppState extends ChangeNotifier {
   void notifyListeners() {
     if (_disposed) return;
     super.notifyListeners();
+    _scheduleListSave();
   }
 
   @override
   void dispose() {
+    flushList();
     _disposed = true;
     // 닫으면서 생기는 "취소됨" 상태가 대기열 파일에 적히지 않게 한다.
     _exiting = true;
@@ -346,6 +382,9 @@ class AppState extends ChangeNotifier {
 
   /// 컴퓨터 끄기를 예약한 시각. null 이면 예약된 게 없다.
   DateTime? shutdownAt;
+
+  /// 만든 뒤 컴퓨터를 끄느라 보지 못한 알림([QueuedJob.notice]). 켤 때 한 번 보여 준다.
+  List<String> unseenNotices = const [];
 
   static const int shutdownDelaySeconds = 120;
 }

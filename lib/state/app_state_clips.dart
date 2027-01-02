@@ -37,18 +37,23 @@ extension AppStateClips on AppState {
 
     if (files.isEmpty) return;
 
+    String key(String f) => p.normalize(p.absolute(f)).toLowerCase();
+
+    // 찾지 못하던 영상을 다시 넣은 것이면(외장하드를 꽂고 또 끌어다 놓음) 새로 넣지
+    // 않고 그 자리에서 편집까지 되살린다.
+    final lost = {
+      for (final c in clips)
+        if (c.spec.missing) key(c.spec.path),
+    };
+    final back = files.where((f) => lost.contains(key(f))).length;
+    if (back > 0) await findClipsAgain();
+
     // 이미 목록에 있는 파일은 다시 넣지 않는다. 같은 파일을 두 번
     // 끌어다 놓는 건 대개 실수다.
-    final existing = clips
-        .map((c) => p.normalize(c.spec.path).toLowerCase())
-        .toSet();
-    final fresh = files
-        .where(
-          (f) => !existing.contains(p.normalize(p.absolute(f)).toLowerCase()),
-        )
-        .toList();
+    final existing = {for (final c in clips) key(c.spec.path)};
+    final fresh = files.where((f) => !existing.contains(key(f))).toList();
 
-    duplicateSkipped = files.length - fresh.length;
+    duplicateSkipped = files.length - fresh.length - back;
     if (fresh.isEmpty) {
       notifyListeners();
       return;
@@ -68,7 +73,10 @@ extension AppStateClips on AppState {
       },
     );
 
+    // 읽는 사이에 지난번 목록을 불러와 같은 영상이 이미 들어왔을 수 있다.
+    final now = {for (final c in clips) key(c.spec.path)};
     for (final s in specs) {
+      if (now.contains(key(s.path))) continue;
       clips.add(ClipItem(id: '${_idSeq++}', spec: s));
     }
 
@@ -106,6 +114,7 @@ extension AppStateClips on AppState {
     resolution = null;
     fps = null;
     duplicateSkipped = 0;
+    _dropCustomForMissing();
     notifyListeners();
   }
 
@@ -219,7 +228,7 @@ extension AppStateClips on AppState {
             id: '${_idSeq++}',
             spec: specs[i],
             userRotation: entries[i].rotation,
-            edit: AppState._fitEdit(entries[i].edit, specs[i]),
+            edit: AppState._restoredEdit(entries[i].edit, specs[i]),
           ),
         );
       }

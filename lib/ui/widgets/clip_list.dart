@@ -121,6 +121,10 @@ class ClipList extends StatelessWidget {
           ),
         ),
         SizedBox(height: d.px(12)),
+        if (state.missingClipCount > 0) ...[
+          _MissingBanner(state: state),
+          SizedBox(height: d.px(12)),
+        ],
 
         ReorderableListView.builder(
           key: const ValueKey('clip-reorder-list'),
@@ -343,6 +347,52 @@ class _OrderChoice extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 원본을 찾지 못한 영상이 있을 때 목록 위에 뜨는 안내와 [다시 찾기].
+class _MissingBanner extends StatelessWidget {
+  final AppState state;
+
+  const _MissingBanner({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = Dim.of(context);
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(d.px(14)),
+      decoration: BoxDecoration(
+        color: AppColors.dangerLight,
+        borderRadius: BorderRadius.circular(d.px(8)),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.link_off, color: AppColors.danger, size: d.px(26)),
+          SizedBox(width: d.px(12)),
+          Expanded(
+            child: Text(
+              keepWords(
+                '원본 영상 ${state.missingClipCount}개를 찾을 수 없습니다.\n'
+                '외장하드나 USB에 있으면 연결한 뒤 [다시 찾기]를 누르세요. '
+                '편집한 내용은 그대로 남아 있습니다.',
+              ),
+              style: TextStyle(fontSize: d.px(16)),
+            ),
+          ),
+          SizedBox(width: d.px(12)),
+          OutlineButton(
+            label: '다시 찾기',
+            icon: Icons.search,
+            onPressed: () async {
+              final left = await state.findClipsAgain();
+              if (left > 0 && context.mounted) showStillMissing(context);
+            },
+          ),
+        ],
       ),
     );
   }
@@ -618,9 +668,18 @@ class _ClipInfo extends StatelessWidget {
           ),
           SizedBox(height: d.px(4)),
           Text(
-            spec.errorMessage ?? '읽을 수 없는 파일입니다.',
+            spec.missing
+                ? '원본 없음 · ${spec.path}'
+                : spec.errorMessage ?? '읽을 수 없는 파일입니다.',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: d.px(15), color: AppColors.danger),
           ),
+          if (spec.missing &&
+              (!clip.edit.isDefault || clip.userRotation != 0)) ...[
+            SizedBox(height: d.px(5)),
+            _Tag('편집 내역 있음', color: AppColors.primary),
+          ],
         ],
       );
     }

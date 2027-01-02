@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'job_queue.dart';
+import 'list_store.dart';
 import 'models.dart';
 import 'planner.dart';
 import 'rational.dart';
@@ -42,6 +43,9 @@ class QueueStore {
 
   final String path;
 
+  /// 파일은 있는데 읽지 못했다([ListStore.setAside]).
+  bool _unread = false;
+
   QueueStore(this.path);
 
   /// 실제 앱이 쓰는 위치. 설정 파일(shared_preferences)과 같은 폴더다.
@@ -52,14 +56,18 @@ class QueueStore {
   }
 
   /// 다 만든 작업만 빼고 적는다. 중지했거나 실패한 작업도 다시 시도할 수
-  /// 있으므로 남긴다.
-  void save(List<QueuedJob> queue) {
+  /// 있으므로 남긴다. [keep] 은 아직 되살리는 중인 작업들.
+  void save(List<QueuedJob> queue, {List<StoredJob> keep = const []}) {
     final pending = queue
         .where((j) => j.status != QueuedStatus.done)
         .toList();
     try {
       final file = File(path);
-      if (pending.isEmpty) {
+      if (_unread) {
+        ListStore.setAside(file);
+        _unread = false;
+      }
+      if (pending.isEmpty && keep.isEmpty) {
         if (file.existsSync()) file.deleteSync();
         return;
       }
@@ -68,23 +76,26 @@ class QueueStore {
         'savedAt': DateTime.now().toIso8601String(),
         'jobs': [
           for (final j in pending)
-            {
-              'clips': [
-                for (final c in j.clips.where((c) => c.spec.ok))
-                  {
-                    'path': c.spec.path,
-                    'rotation': c.userRotation,
-                    if (!c.edit.isDefault) 'edit': c.edit.toJson(),
-                  },
+            _jobToJson(
+              [
+                for (final c in j.clips.where(
+                  (c) => c.spec.ok || j.status == QueuedStatus.missing,
+                ))
+                  (path: c.spec.path, rotation: c.userRotation, edit: c.edit),
               ],
-              'settings': _settingsToJson(j.settings),
-              if (j.status == QueuedStatus.failed ||
-                  j.status == QueuedStatus.skipped) ...{
-                'status': j.status.name,
-                if (j.errorMessage != null) 'error': j.errorMessage,
-                if (j.reportable) 'reportable': true,
-              },
-            },
+              j.settings,
+              j.missingFrom ?? j.status,
+              j.errorMessage,
+              j.reportable,
+            ),
+          for (final j in keep)
+            _jobToJson(
+              j.clips,
+              j.settings,
+              j.status,
+              j.errorMessage,
+              j.reportable,
+            ),
         ],
       };
       file.parent.createSync(recursive: true);
@@ -139,6 +150,7 @@ class QueueStore {
       return result;
     } on Object {
       // 깨진 파일은 없는 것으로 친다.
+      _unread = true;
       return const [];
     }
   }
@@ -151,6 +163,29 @@ class QueueStore {
       // 못 지워도 다음 저장 때 덮어쓴다.
     }
   }
+
+  static Map<String, dynamic> _jobToJson(
+    List<({String path, int rotation, ClipEdit edit})> clips,
+    OutputSettings settings,
+    QueuedStatus status,
+    String? error,
+    bool reportable,
+  ) => {
+    'clips': [
+      for (final c in clips)
+        {
+          'path': c.path,
+          'rotation': c.rotation,
+          if (!c.edit.isDefault) 'edit': c.edit.toJson(),
+        },
+    ],
+    'settings': _settingsToJson(settings),
+    if (status == QueuedStatus.failed || status == QueuedStatus.skipped) ...{
+      'status': status.name,
+      'error': ?error,
+      if (reportable) 'reportable': true,
+    },
+  };
 
   static Map<String, dynamic> _settingsToJson(OutputSettings s) => {
     'lossless': s.lossless,

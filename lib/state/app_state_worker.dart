@@ -54,6 +54,7 @@ extension AppStateWorker on AppState {
     clearAll();
     notifyListeners();
     _saveQueue();
+    flushList();
 
     unawaited(_pumpQueue());
     return null;
@@ -65,7 +66,10 @@ extension AppStateWorker on AppState {
     _workerBusy = true;
     if (preventSleep) KeepAwake.acquire();
     try {
-      while (true) {
+      // 그래픽카드를 확인하기 전에 시작하면 그 작업은 CPU 로만 만들어 아주 느리다.
+      final detecting = _detecting;
+      if (detecting != null) await detecting;
+      while (!_disposed && !_exiting) {
         QueuedJob? next;
         for (final j in queue) {
           if (j.status == QueuedStatus.waiting) {
@@ -88,7 +92,13 @@ extension AppStateWorker on AppState {
 
       // 여기는 대기열을 모두 비운 시점이다. 작업마다 처리하면
       // 폴더 창이 여러 개 뜨고 종료도 중간에 걸린다.
-      final anyDone = queue.any((j) => j.status == QueuedStatus.done);
+      //
+      // 프로그램을 닫느라 멈춘 것이면 아무것도 하지 않는다. 닫은 뒤에 컴퓨터가
+      // 꺼지면 취소할 버튼도 없다.
+      final anyDone =
+          !_exiting &&
+          !_disposed &&
+          queue.any((j) => j.status == QueuedStatus.done);
 
       if (shutdownWhenDone && anyDone) {
         // 컴퓨터를 끌 거면 폴더를 열어봐야 볼 사람이 없다. 끄기가 우선.
@@ -143,6 +153,7 @@ extension AppStateWorker on AppState {
                 job.status = QueuedStatus.done;
                 job.progress = 1;
                 job.resultPath = prog.outputPath;
+                job.notice = prog.notice;
                 try {
                   final f = File(prog.outputPath!);
                   if (f.existsSync()) job.actualBytes = f.lengthSync();
@@ -224,7 +235,12 @@ extension AppStateWorker on AppState {
 
   /// 아직 시작하지 않은 작업을 대기열에서 뺀다.
   void removeQueued(String id) {
-    queue.removeWhere((j) => j.id == id && j.status == QueuedStatus.waiting);
+    queue.removeWhere(
+      (j) =>
+          j.id == id &&
+          (j.status == QueuedStatus.waiting ||
+              j.status == QueuedStatus.missing),
+    );
     _saveQueue();
     notifyListeners();
   }
@@ -286,6 +302,8 @@ extension AppStateWorker on AppState {
     if (job.status == QueuedStatus.running) {
       return '지금 만들고 있는 작업은 고칠 수 없습니다. 먼저 중지해 주세요.';
     }
+    // 읽고 있던 영상이 꺼낸 목록에 섞이고, 그동안은 목록이 저장되지 않는다.
+    if (loading) return '영상 정보를 읽는 중입니다. 끝난 뒤에 다시 눌러 주세요.';
     // 실패했거나 중지한 작업도 되돌릴 수 있다.
     if (job.status == QueuedStatus.done) {
       return '이미 다 만든 작업입니다.';
@@ -320,6 +338,8 @@ extension AppStateWorker on AppState {
     _restoreChoices(job.settings);
 
     duplicateSkipped = 0;
+    // 대기열 파일에서 빠지기 전에 목록 쪽에 먼저 적는다.
+    flushList();
     _saveQueue();
     notifyListeners();
     unawaited(_fillThumbnails());
@@ -331,6 +351,7 @@ extension AppStateWorker on AppState {
   /// Windows 가 띄우는 종료 경고는 사용자가 알아보기 어렵고 취소 방법도
   /// 모른다. 그래서 넉넉히 2분을 주고, 앱 화면에도 큰 취소 버튼을 띄운다.
   void _scheduleShutdown() {
+    unawaited(rememberNotices());
     try {
       Process.run('shutdown', [
         '/s',
@@ -355,6 +376,22 @@ extension AppStateWorker on AppState {
     }
     shutdownAt = null;
     shutdownWhenDone = false;
+    unawaited(forgetNotices());
     notifyListeners();
+  }
+
+  /// 완성된 작업에 붙은 알림을 적어 둔다. 컴퓨터가 꺼지면 대기열에서는 볼 수 없다.
+  Future<void> rememberNotices() async {
+    final l = [
+      for (final j in queue)
+        if (j.status == QueuedStatus.done && j.notice != null)
+          '${j.settings.outputName}.mp4\n${j.notice}',
+    ];
+    if (l.isNotEmpty) await _prefs?.setStringList('unseenNotices', l);
+  }
+
+  Future<void> forgetNotices() async {
+    unseenNotices = const [];
+    await _prefs?.remove('unseenNotices');
   }
 }
